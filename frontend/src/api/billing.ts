@@ -54,6 +54,20 @@ export async function getInvoice(id: number): Promise<Invoice> {
   )
 }
 
+export async function listToolRentals(
+  params?: { limit?: number; offset?: number },
+): Promise<PaginatedResponse<ToolRental>> {
+  return withMock(
+    () => paginate(mockToolRentals, params),
+    async () => {
+      const { data } = await apiClient.get<PaginatedResponse<ToolRental>>('/tool-rentals', {
+        params,
+      })
+      return data
+    },
+  )
+}
+
 export async function issueToolRental(payload: IssueToolRentalRequest): Promise<ToolRental> {
   return withMock(
     () => {
