@@ -1,0 +1,130 @@
+import type { BillingUnit, DecimalString, IsoTimestamp } from '@/types/api'
+
+const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const DATE_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+})
+
+const DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+export const CROP_OPTIONS = [
+  { value: 'soybean', label: 'Soybean' },
+  { value: 'wheat', label: 'Wheat' },
+  { value: 'gram', label: 'Gram (Chana)' },
+  { value: 'maize', label: 'Maize' },
+  { value: 'onion', label: 'Onion' },
+  { value: 'garlic', label: 'Garlic' },
+  { value: 'potato', label: 'Potato' },
+  { value: 'mustard', label: 'Mustard' },
+  { value: 'other', label: 'Other' },
+] as const
+
+export function getCropLabel(cropType: string): string {
+  const match = CROP_OPTIONS.find((option) => option.value === cropType.toLowerCase())
+  if (match) {
+    return match.label
+  }
+  return cropType
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+}
+
+export function formatInr(amount: DecimalString): string {
+  const numeric = Number(amount)
+  if (!Number.isFinite(numeric)) {
+    return '₹0.00'
+  }
+  return INR_FORMATTER.format(numeric)
+}
+
+/** Sums decimal money strings in integer paise to avoid floating-point drift. */
+export function sumDecimalStrings(values: DecimalString[]): DecimalString {
+  const totalPaise = values.reduce((sum, raw) => {
+    const parsed = Number(raw)
+    return sum + (Number.isFinite(parsed) ? Math.round(parsed * 100) : 0)
+  }, 0)
+  return (totalPaise / 100).toFixed(2)
+}
+
+/** Multiplies a decimal money rate by a quantity using integer paise. */
+export function multiplyRateByQuantity(
+  rate: DecimalString,
+  quantity: DecimalString,
+): DecimalString {
+  const parsedRate = Number(rate)
+  const parsedQuantity = Number(quantity)
+  if (!Number.isFinite(parsedRate) || !Number.isFinite(parsedQuantity) || parsedQuantity < 0) {
+    return '0.00'
+  }
+  const paise = Math.round(parsedRate * 100 * parsedQuantity)
+  return (paise / 100).toFixed(2)
+}
+
+export function formatUnitShort(unit: BillingUnit): string {
+  if (unit === 'hour') return 'hr'
+  if (unit === 'acre') return 'acre'
+  return 'day'
+}
+
+export function formatUnitPlural(unit: BillingUnit): string {
+  if (unit === 'hour') return 'hours'
+  if (unit === 'acre') return 'acres'
+  return 'days'
+}
+
+export function formatRateWithUnit(rate: DecimalString, unit: BillingUnit): string {
+  const parsed = Number(rate)
+  const formatted = Number.isFinite(parsed)
+    ? new Intl.NumberFormat('en-IN', {
+        maximumFractionDigits: parsed % 1 === 0 ? 0 : 2,
+      }).format(parsed)
+    : rate
+  return `Rs ${formatted} / ${formatUnitShort(unit)}`
+}
+
+export function formatDeposit(deposit: DecimalString): string {
+  const parsed = Number(deposit)
+  const formatted = Number.isFinite(parsed)
+    ? new Intl.NumberFormat('en-IN', {
+        maximumFractionDigits: parsed % 1 === 0 ? 0 : 2,
+      }).format(parsed)
+    : deposit
+  return `Rs ${formatted} deposit`
+}
+
+export function formatDate(iso: IsoTimestamp): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return iso
+  }
+  return DATE_FORMATTER.format(date)
+}
+
+export function formatDateTime(iso: IsoTimestamp): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return iso
+  }
+  return DATE_TIME_FORMATTER.format(date)
+}
+
+export function getGreetingPrefix(date = new Date()): 'morning' | 'afternoon' | 'evening' {
+  const hour = date.getHours()
+  if (hour < 12) return 'morning'
+  if (hour < 17) return 'afternoon'
+  return 'evening'
+}
