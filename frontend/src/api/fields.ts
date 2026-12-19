@@ -50,7 +50,7 @@ export async function createField(payload: CreateFieldRequest): Promise<Field> {
         village_id: payload.village_id,
         name: payload.name,
         area_acres: payload.area_acres,
-        crop_type: payload.crop_type,
+        crop_type: payload.crop_type ?? null,
         latitude: payload.latitude ?? null,
         longitude: payload.longitude ?? null,
       }

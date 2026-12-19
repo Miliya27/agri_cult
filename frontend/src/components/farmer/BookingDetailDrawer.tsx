@@ -21,14 +21,16 @@ const LIFECYCLE_STEPS: BookingStatus[] = [
   'allocated',
   'in_progress',
   'completed',
-  'confirmed',
+  'billed',
+  'closed',
 ]
 
 const ALLOCATED_OR_LATER = new Set<BookingStatus>([
   'allocated',
   'in_progress',
   'completed',
-  'confirmed',
+  'billed',
+  'closed',
 ])
 
 interface TimelineStep {
@@ -56,6 +58,7 @@ function buildTimeline(status: BookingStatus): TimelineStep[] {
 
 interface BookingDetailDrawerProps {
   booking: Booking | null
+  fieldLabel?: string
   completedJob?: Job | null
   onClose: () => void
   onCancelBooking: (bookingId: number) => Promise<void>
@@ -64,6 +67,7 @@ interface BookingDetailDrawerProps {
 
 export function BookingDetailDrawer({
   booking,
+  fieldLabel,
   completedJob,
   onClose,
   onCancelBooking,
@@ -155,7 +159,8 @@ export function BookingDetailDrawer({
                   {STRINGS.pages.farmer.bookReviewField}
                 </dt>
                 <dd className="text-right font-medium text-foreground">
-                  {[booking.field_name, booking.village_name].filter(Boolean).join(' · ') ||
+                  {fieldLabel ||
+                    [booking.field_name, booking.village_name].filter(Boolean).join(' · ') ||
                     `Field #${booking.field_id}`}
                 </dd>
               </div>

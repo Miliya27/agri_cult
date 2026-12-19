@@ -347,7 +347,7 @@ export const mockBookings: Booking[] = [
     estimated_quantity: '4.50',
     estimated_cost: '4050.00',
     priority: 2,
-    status: 'confirmed',
+    status: 'closed',
     notes: null,
     allocation: {
       machine_id: 4,

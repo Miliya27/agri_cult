@@ -48,7 +48,7 @@ function getGreetingText(name?: string): string {
 
 export function FarmerDashboard() {
   const { user } = useAuth()
-  const farmerId = user?.farmer_id
+  const farmerId = user?.farmer_id ?? undefined
 
   const [data, setData] = useState<HomeData>({
     invoices: [],

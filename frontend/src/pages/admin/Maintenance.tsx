@@ -307,9 +307,9 @@ export function AdminMaintenance() {
 
   const refetchAll = useCallback(async () => {
     const [recordsRes, machinesRes, bookingsRes] = await Promise.all([
-      listMaintenanceRecords({ limit: 200 }),
-      listMachines({ limit: 200 }),
-      listBookings({ limit: 200 }),
+      listMaintenanceRecords({ limit: 100 }),
+      listMachines({ limit: 100 }),
+      listBookings({ limit: 100 }),
     ])
     setRecords(recordsRes.items)
     setMachines(machinesRes.items)
@@ -321,10 +321,10 @@ export function AdminMaintenance() {
     setError(null)
     try {
       const [recordsRes, machinesRes, typesRes, bookingsRes] = await Promise.all([
-        listMaintenanceRecords({ limit: 200 }),
-        listMachines({ limit: 200 }),
+        listMaintenanceRecords({ limit: 100 }),
+        listMachines({ limit: 100 }),
         listMachineTypes(),
-        listBookings({ limit: 200 }),
+        listBookings({ limit: 100 }),
       ])
       setRecords(recordsRes.items)
       setMachines(machinesRes.items)
@@ -340,10 +340,10 @@ export function AdminMaintenance() {
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      listMaintenanceRecords({ limit: 200 }),
-      listMachines({ limit: 200 }),
+      listMaintenanceRecords({ limit: 100 }),
+      listMachines({ limit: 100 }),
       listMachineTypes(),
-      listBookings({ limit: 200 }),
+      listBookings({ limit: 100 }),
     ])
       .then(([recordsRes, machinesRes, typesRes, bookingsRes]) => {
         if (!cancelled) {
@@ -371,6 +371,9 @@ export function AdminMaintenance() {
 
   const serviceDueMachines = useMemo(() => {
     return machines.filter((machine) => {
+      if (typeof machine.service_due === 'boolean') {
+        return machine.service_due
+      }
       const interval = typeMap.get(machine.machine_type_id)?.service_interval_hours
       if (interval === null || interval === undefined || interval <= 0) return false
       return Number(machine.engine_hours) - Number(machine.last_service_hours) >= interval

@@ -327,7 +327,7 @@ export function AdminTools() {
   const [returnTarget, setReturnTarget] = useState<ToolRental | null>(null)
 
   const refetchRentals = useCallback(async () => {
-    const response = await listToolRentals({ limit: 200 })
+    const response = await listToolRentals({ limit: 100 })
     setRentals(response.items)
   }, [])
 
@@ -336,9 +336,9 @@ export function AdminTools() {
     setError(null)
     try {
       const [rentalsRes, farmersRes, machinesRes] = await Promise.all([
-        listToolRentals({ limit: 200 }),
-        listFarmers({ limit: 200 }),
-        listMachines({ limit: 200 }),
+        listToolRentals({ limit: 100 }),
+        listFarmers({ limit: 100 }),
+        listMachines({ limit: 100 }),
       ])
       setRentals(rentalsRes.items)
       setFarmers(farmersRes.items)
@@ -353,9 +353,9 @@ export function AdminTools() {
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      listToolRentals({ limit: 200 }),
-      listFarmers({ limit: 200 }),
-      listMachines({ limit: 200 }),
+      listToolRentals({ limit: 100 }),
+      listFarmers({ limit: 100 }),
+      listMachines({ limit: 100 }),
     ])
       .then(([rentalsRes, farmersRes, machinesRes]) => {
         if (!cancelled) {

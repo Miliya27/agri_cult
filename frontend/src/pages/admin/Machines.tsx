@@ -54,6 +54,9 @@ const PAGE_SIZE = 10
 const MACHINE_STATUSES: MachineStatus[] = ['available', 'maintenance', 'broken', 'retired']
 
 function isServiceDue(machine: Machine, typeMap: Map<number, MachineType>): boolean {
+  if (typeof machine.service_due === 'boolean') {
+    return machine.service_due
+  }
   const interval = typeMap.get(machine.machine_type_id)?.service_interval_hours
   if (interval === null || interval === undefined || interval <= 0) return false
   const engineHours = Number(machine.engine_hours)
@@ -332,7 +335,7 @@ export function AdminMachines() {
   const [editingMachine, setEditingMachine] = useState<Machine | null>(null)
 
   const refetchMachines = useCallback(async () => {
-    const response = await listMachines({ limit: 200 })
+    const response = await listMachines({ limit: 100 })
     setMachines(response.items)
   }, [])
 
@@ -341,7 +344,7 @@ export function AdminMachines() {
     setError(null)
     try {
       const [machinesRes, typesRes, villagesRes] = await Promise.all([
-        listMachines({ limit: 200 }),
+        listMachines({ limit: 100 }),
         listMachineTypes(),
         listVillages(),
       ])
@@ -357,7 +360,7 @@ export function AdminMachines() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listMachines({ limit: 200 }), listMachineTypes(), listVillages()])
+    Promise.all([listMachines({ limit: 100 }), listMachineTypes(), listVillages()])
       .then(([machinesRes, typesRes, villagesRes]) => {
         if (!cancelled) {
           setMachines(machinesRes.items)

@@ -75,12 +75,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (payload: LoginRequest): Promise<AuthUser> => {
     const response = await loginApi(payload)
-    hydratedTokenRef.current = response.access_token
     localStorage.setItem(TOKEN_STORAGE_KEY, response.access_token)
+    hydratedTokenRef.current = response.access_token
+
+    // POST /auth/login returns { id, name, role } only; hydrate farmer_id/operator_id via /auth/me.
+    let resolvedUser: AuthUser = response.user
+    try {
+      resolvedUser = await getMe()
+    } catch {
+      resolvedUser = response.user
+    }
+
     setToken(response.access_token)
-    setUser(response.user)
+    setUser(resolvedUser)
     setIsLoading(false)
-    return response.user
+    return resolvedUser
   }, [])
 
   const register = useCallback(

@@ -20,13 +20,15 @@ const RED =
   'border-destructive/30 bg-destructive/10 text-destructive'
 
 export const STATUS_STYLES: Record<AppStatus, StatusStyle> = {
-  // Booking statuses
+  // Booking statuses (plus shared in_progress, completed)
   requested: { label: STRINGS.statuses.requested, className: AMBER },
   allocated: { label: STRINGS.statuses.allocated, className: GREEN_SOFT },
+  billed: { label: STRINGS.statuses.billed, className: GREEN_SOFT },
+  closed: { label: STRINGS.statuses.closed, className: GREEN_SOLID },
   cancelled: { label: STRINGS.statuses.cancelled, className: NEUTRAL },
   rejected: { label: STRINGS.statuses.rejected, className: RED },
 
-  // Job statuses (plus shared in_progress, completed, confirmed)
+  // Job statuses (plus shared in_progress, completed)
   assigned: { label: STRINGS.statuses.assigned, className: NEUTRAL },
   in_progress: { label: STRINGS.statuses.in_progress, className: AMBER },
   completed: { label: STRINGS.statuses.completed, className: GREEN_SOFT },
@@ -45,6 +47,12 @@ export const STATUS_STYLES: Record<AppStatus, StatusStyle> = {
   retired: { label: STRINGS.statuses.retired, className: NEUTRAL },
 }
 
-export function getStatusStyle(status: AppStatus): StatusStyle {
-  return STATUS_STYLES[status]
+export function getStatusStyle(status: AppStatus | string): StatusStyle {
+  if (status in STATUS_STYLES) {
+    return STATUS_STYLES[status as AppStatus]
+  }
+  return {
+    label: status.replace(/_/g, ' '),
+    className: NEUTRAL,
+  }
 }

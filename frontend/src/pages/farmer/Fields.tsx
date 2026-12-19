@@ -97,7 +97,7 @@ export function FarmerFields() {
   )
 
   const visibleFields = useMemo(() => {
-    if (farmerId === undefined) return fields
+    if (farmerId == null) return fields
     return fields.filter((field) => field.farmer_id === farmerId)
   }, [fields, farmerId])
 

@@ -49,8 +49,8 @@ export interface AuthUser {
   role: UserRole
   phone?: string
   email?: string | null
-  farmer_id?: number
-  operator_id?: number
+  farmer_id?: number | null
+  operator_id?: number | null
 }
 
 export interface RegisterRequest {
@@ -132,7 +132,7 @@ export interface Field {
   village_id: number
   name: string
   area_acres: DecimalString
-  crop_type: string
+  crop_type: string | null
   latitude?: DecimalString | null
   longitude?: DecimalString | null
 }
@@ -141,7 +141,7 @@ export interface CreateFieldRequest {
   name: string
   village_id: number
   area_acres: DecimalString
-  crop_type: string
+  crop_type?: string | null
   latitude?: DecimalString | null
   longitude?: DecimalString | null
 }
@@ -150,7 +150,7 @@ export interface UpdateFieldRequest {
   name?: string
   village_id?: number
   area_acres?: DecimalString
-  crop_type?: string
+  crop_type?: string | null
   latitude?: DecimalString | null
   longitude?: DecimalString | null
 }
@@ -192,6 +192,7 @@ export interface Machine {
   last_service_hours: DecimalString
   home_village_id: number
   home_village_name?: string
+  service_due?: boolean
 }
 
 export interface CreateMachineRequest {
@@ -244,13 +245,14 @@ export interface UpdateOperatorRequest {
 
 // --- Bookings ---
 
-/** Assumed lifecycle union pending missing section 2.4 in docs/SCHEMA.md. */
+/** Matches backend ALLOWED_TRANSITIONS in app/services/booking_service.py. */
 export type BookingStatus =
   | 'requested'
   | 'allocated'
   | 'in_progress'
   | 'completed'
-  | 'confirmed'
+  | 'billed'
+  | 'closed'
   | 'cancelled'
   | 'rejected'
 
@@ -292,7 +294,7 @@ export interface Booking {
   machine_type_id: number
   machine_type: string
   requested_start: IsoTimestamp
-  estimated_duration_minutes: number
+  estimated_duration_minutes: number | null
   estimated_quantity: DecimalString
   estimated_cost: DecimalString
   priority: BookingPriority
@@ -314,8 +316,9 @@ export interface RejectBookingRequest {
 
 export interface BookingListParams extends PaginationParams {
   status?: BookingStatus
-  field_id?: number
-  machine_type_id?: number
+  village_id?: number
+  from?: IsoTimestamp
+  to?: IsoTimestamp
 }
 
 // --- Allocation & Schedule ---
