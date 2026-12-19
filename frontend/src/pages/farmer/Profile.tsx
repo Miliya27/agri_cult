@@ -137,7 +137,10 @@ export function FarmerProfile() {
                   {STRINGS.pages.farmer.profileGroupRateLabel}
                 </dt>
                 <dd className="font-medium text-foreground">
-                  {farmer.group_rate_name ?? STRINGS.pages.farmer.profileNoGroupRate}
+                  {farmer.group_rate_name ??
+                    (farmer.group_rate_id != null
+                      ? `Group rate #${farmer.group_rate_id}`
+                      : STRINGS.pages.farmer.profileNoGroupRate)}
                 </dd>
               </div>
 

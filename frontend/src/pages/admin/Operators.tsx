@@ -330,7 +330,7 @@ export function AdminOperators() {
   const [editingOperator, setEditingOperator] = useState<Operator | null>(null)
 
   const refetchOperators = useCallback(async () => {
-    const response = await listOperators({ limit: 200 })
+    const response = await listOperators({ limit: 100 })
     setOperators(response.items)
   }, [])
 
@@ -339,7 +339,7 @@ export function AdminOperators() {
     setError(null)
     try {
       const [operatorsRes, typesRes, villagesRes] = await Promise.all([
-        listOperators({ limit: 200 }),
+        listOperators({ limit: 100 }),
         listMachineTypes(),
         listVillages(),
       ])
@@ -355,7 +355,7 @@ export function AdminOperators() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listOperators({ limit: 200 }), listMachineTypes(), listVillages()])
+    Promise.all([listOperators({ limit: 100 }), listMachineTypes(), listVillages()])
       .then(([operatorsRes, typesRes, villagesRes]) => {
         if (!cancelled) {
           setOperators(operatorsRes.items)

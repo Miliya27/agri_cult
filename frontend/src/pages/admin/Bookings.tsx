@@ -144,7 +144,7 @@ export function AdminBookings() {
   const [rejectTarget, setRejectTarget] = useState<Booking | null>(null)
 
   const refetchBookings = useCallback(async () => {
-    const response = await listBookings({ limit: 200 })
+    const response = await listBookings({ limit: 100 })
     setBookings(response.items)
   }, [])
 
@@ -153,7 +153,7 @@ export function AdminBookings() {
     setError(null)
     try {
       const [bookingsRes, villagesRes] = await Promise.all([
-        listBookings({ limit: 200 }),
+        listBookings({ limit: 100 }),
         listVillages(),
       ])
       setBookings(bookingsRes.items)
@@ -167,7 +167,7 @@ export function AdminBookings() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listBookings({ limit: 200 }), listVillages()])
+    Promise.all([listBookings({ limit: 100 }), listVillages()])
       .then(([bookingsRes, villagesRes]) => {
         if (!cancelled) {
           setBookings(bookingsRes.items)

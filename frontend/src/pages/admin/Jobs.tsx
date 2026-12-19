@@ -211,7 +211,7 @@ export function AdminJobs() {
     setLoading(true)
     setError(null)
     try {
-      const response = await listJobs({ limit: 200 })
+      const response = await listJobs({ limit: 100 })
       setJobs(response.items)
     } catch (err) {
       setError(err)
@@ -222,7 +222,7 @@ export function AdminJobs() {
 
   useEffect(() => {
     let cancelled = false
-    listJobs({ limit: 200 })
+    listJobs({ limit: 100 })
       .then((response) => {
         if (!cancelled) setJobs(response.items)
       })

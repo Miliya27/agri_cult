@@ -330,7 +330,7 @@ export function AdminBilling() {
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
 
   const refetchInvoices = useCallback(async () => {
-    const response = await listInvoices({ limit: 200 })
+    const response = await listInvoices({ limit: 100 })
     setInvoices(response.items)
   }, [])
 
@@ -338,7 +338,7 @@ export function AdminBilling() {
     setLoading(true)
     setError(null)
     try {
-      const response = await listInvoices({ limit: 200 })
+      const response = await listInvoices({ limit: 100 })
       setInvoices(response.items)
     } catch (err) {
       setError(err)
@@ -349,7 +349,7 @@ export function AdminBilling() {
 
   useEffect(() => {
     let cancelled = false
-    listInvoices({ limit: 200 })
+    listInvoices({ limit: 100 })
       .then((response) => {
         if (!cancelled) setInvoices(response.items)
       })

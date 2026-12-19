@@ -192,6 +192,7 @@ export interface Machine {
   last_service_hours: DecimalString
   home_village_id: number
   home_village_name?: string
+  service_due?: boolean
 }
 
 export interface CreateMachineRequest {
