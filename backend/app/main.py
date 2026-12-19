@@ -1,9 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import get_settings
 from app.core.errors import APIError, api_error_handler
-from app.routers import allocation, auth, bookings, farmers, fields, machines, operators, villages
+from app.routers import allocation, auth, bookings, farmers, fields, jobs, machines, operators, villages
+from app.services.job_service import UPLOADS_DIR
 
 
 def create_app() -> FastAPI:
@@ -26,6 +28,10 @@ def create_app() -> FastAPI:
     app.include_router(fields.router, prefix="/api/v1")
     app.include_router(bookings.router, prefix="/api/v1")
     app.include_router(allocation.router, prefix="/api/v1")
+    app.include_router(jobs.router, prefix="/api/v1")
+
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
     @app.get("/api/v1/health")
     def health_check() -> dict[str, str]:
