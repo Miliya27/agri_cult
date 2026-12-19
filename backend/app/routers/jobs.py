@@ -1,8 +1,8 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.db import get_db
 from app.core.errors import APIError
@@ -42,6 +42,12 @@ def _assert_job_read_access(db: Session, job: Job, current_user: User) -> None:
         operator = db.scalar(select(Operator).where(Operator.user_id == current_user.id))
         if operator is None or job.allocation.operator_id != operator.id:
             raise APIError(403, "Not authorized to access this job", "FORBIDDEN")
+        if job.allocation.status != "active" and job.status == "assigned":
+            raise APIError(
+                409,
+                "This job's allocation has been released and is no longer actionable",
+                "ALLOCATION_NOT_ACTIVE",
+            )
         return
     if current_user.role == "farmer":
         farmer = db.scalar(select(Farmer).where(Farmer.user_id == current_user.id))
@@ -69,7 +75,7 @@ def list_jobs(
         select(Job)
         .join(Job.allocation)
         .join(Job.booking)
-        .options(joinedload(Job.photos), joinedload(Job.fuel_logs))
+        .options(selectinload(Job.photos), selectinload(Job.fuel_logs))
     )
     count_stmt = select(func.count()).select_from(Job).join(Job.allocation).join(Job.booking)
 
@@ -77,8 +83,13 @@ def list_jobs(
         operator = db.scalar(select(Operator).where(Operator.user_id == current_user.id))
         if operator is None:
             return PaginatedResponse(items=[], total=0)
-        stmt = stmt.where(Allocation.operator_id == operator.id)
-        count_stmt = count_stmt.where(Allocation.operator_id == operator.id)
+        # Hide stale unstarted jobs from released allocations while preserving executed job history.
+        op_filter = (Allocation.operator_id == operator.id) & or_(
+            Allocation.status == "active",
+            Job.status != "assigned",
+        )
+        stmt = stmt.where(op_filter)
+        count_stmt = count_stmt.where(op_filter)
     elif current_user.role == "farmer":
         farmer = db.scalar(select(Farmer).where(Farmer.user_id == current_user.id))
         if farmer is None:
@@ -91,7 +102,7 @@ def list_jobs(
         count_stmt = count_stmt.where(Job.status == job_status)
 
     total = db.scalar(count_stmt) or 0
-    rows = db.scalars(stmt.order_by(Job.id.desc()).limit(limit).offset(offset)).unique().all()
+    rows = db.scalars(stmt.order_by(Job.id.desc()).limit(limit).offset(offset)).all()
     return PaginatedResponse(
         items=[JobResponse.model_validate(row) for row in rows],
         total=total,
@@ -134,6 +145,12 @@ async def complete_job_endpoint(
 ) -> JobResponse:
     job = _load_job_or_404(db, job_id)
     _assert_assigned_operator(db, job, operator_user)
+    if job.allocation.status != "active":
+        raise APIError(
+            409,
+            "Cannot complete a job whose allocation has been released",
+            "ALLOCATION_NOT_ACTIVE",
+        )
     photo_bytes = await photo.read()
     updated = complete_job(
         db,
