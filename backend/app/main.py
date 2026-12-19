@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.errors import APIError, api_error_handler
-from app.routers import auth, bookings, farmers, fields, machines, operators, villages
+from app.routers import allocation, auth, bookings, farmers, fields, machines, operators, villages
 
 
 def create_app() -> FastAPI:
@@ -25,6 +25,7 @@ def create_app() -> FastAPI:
     app.include_router(farmers.router, prefix="/api/v1")
     app.include_router(fields.router, prefix="/api/v1")
     app.include_router(bookings.router, prefix="/api/v1")
+    app.include_router(allocation.router, prefix="/api/v1")
 
     @app.get("/api/v1/health")
     def health_check() -> dict[str, str]:
