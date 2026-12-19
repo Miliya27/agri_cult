@@ -27,6 +27,7 @@ import { FarmerEquipment } from '@/pages/farmer/Equipment'
 import { FarmerFields } from '@/pages/farmer/Fields'
 import { FarmerNewBooking } from '@/pages/farmer/NewBooking'
 import { FarmerProfile } from '@/pages/farmer/Profile'
+import { OperatorJobDetail } from '@/pages/operator/JobDetail'
 import { OperatorJobs } from '@/pages/operator/Jobs'
 
 export function App() {
@@ -54,6 +55,7 @@ export function App() {
             <Route element={<RoleRoute allowedRoles={['operator']} />}>
               <Route path="/operator" element={<OperatorLayout />}>
                 <Route index element={<OperatorJobs />} />
+                <Route path="jobs/:id" element={<OperatorJobDetail />} />
               </Route>
             </Route>
 

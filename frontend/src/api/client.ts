@@ -56,6 +56,13 @@ export function getApiErrorMessage(
   return fallback
 }
 
+export function isNetworkError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return true
+  }
+  return axios.isAxiosError(error) && !error.response
+}
+
 export function getApiErrorCode(error: unknown): string | undefined {
   if (axios.isAxiosError<AnyApiErrorResponse>(error)) {
     const data = error.response?.data
