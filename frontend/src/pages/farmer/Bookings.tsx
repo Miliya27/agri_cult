@@ -31,7 +31,7 @@ const FILTER_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
 
 export function FarmerBookings() {
   const { user } = useAuth()
-  const farmerId = user?.farmer_id
+  const farmerId = user?.farmer_id ?? undefined
 
   const [bookings, setBookings] = useState<Booking[]>([])
   const [jobs, setJobs] = useState<Job[]>([])

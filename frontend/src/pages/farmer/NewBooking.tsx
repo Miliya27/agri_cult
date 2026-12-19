@@ -61,7 +61,7 @@ const STEPS: Array<{ step: Step; label: string }> = [
 
 export function FarmerNewBooking() {
   const { user } = useAuth()
-  const farmerId = user?.farmer_id
+  const farmerId = user?.farmer_id ?? undefined
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const preselectedTypeId = Number(searchParams.get('machineTypeId'))

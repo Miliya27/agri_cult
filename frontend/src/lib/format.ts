@@ -33,7 +33,10 @@ export const CROP_OPTIONS = [
   { value: 'other', label: 'Other' },
 ] as const
 
-export function getCropLabel(cropType: string): string {
+export function getCropLabel(cropType?: string | null): string {
+  if (!cropType || !cropType.trim()) {
+    return '—'
+  }
   const match = CROP_OPTIONS.find((option) => option.value === cropType.toLowerCase())
   if (match) {
     return match.label

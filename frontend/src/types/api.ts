@@ -49,8 +49,8 @@ export interface AuthUser {
   role: UserRole
   phone?: string
   email?: string | null
-  farmer_id?: number
-  operator_id?: number
+  farmer_id?: number | null
+  operator_id?: number | null
 }
 
 export interface RegisterRequest {
@@ -132,7 +132,7 @@ export interface Field {
   village_id: number
   name: string
   area_acres: DecimalString
-  crop_type: string
+  crop_type: string | null
   latitude?: DecimalString | null
   longitude?: DecimalString | null
 }
@@ -141,7 +141,7 @@ export interface CreateFieldRequest {
   name: string
   village_id: number
   area_acres: DecimalString
-  crop_type: string
+  crop_type?: string | null
   latitude?: DecimalString | null
   longitude?: DecimalString | null
 }
@@ -150,7 +150,7 @@ export interface UpdateFieldRequest {
   name?: string
   village_id?: number
   area_acres?: DecimalString
-  crop_type?: string
+  crop_type?: string | null
   latitude?: DecimalString | null
   longitude?: DecimalString | null
 }

@@ -26,15 +26,26 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<AnyApiErrorResponse>) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem(TOKEN_STORAGE_KEY)
-      // Avoid a redirect loop when already on /login.
-      if (window.location.pathname !== '/login') {
-        window.location.assign('/login')
+      const hadAuthHeader = Boolean(error.config?.headers?.Authorization)
+      const path = window.location.pathname
+      // Only treat 401 as an expired session when a Bearer token was actually sent.
+      if (hadAuthHeader) {
+        localStorage.removeItem(TOKEN_STORAGE_KEY)
+        if (path !== '/login' && path !== '/register') {
+          window.location.assign('/login')
+        }
       }
     }
     return Promise.reject(error)
   },
 )
+
+const STATUS_FALLBACKS: Record<number, string> = {
+  401: 'Please sign in to continue.',
+  403: 'You do not have permission to perform this action.',
+  409: 'This action conflicts with the current record state.',
+  422: 'Please check the entered details and try again.',
+}
 
 export function getApiErrorMessage(
   error: unknown,
@@ -49,8 +60,15 @@ export function getApiErrorMessage(
     if (Array.isArray(detail) && detail.length > 0) {
       const first = detail[0]
       if (first && typeof first.msg === 'string' && first.msg.trim().length > 0) {
-        return first.msg
+        const field = Array.isArray(first.loc)
+          ? first.loc.filter((part) => part !== 'body').join('.')
+          : ''
+        return field ? `${field}: ${first.msg}` : first.msg
       }
+    }
+    const status = error.response?.status
+    if (status && status in STATUS_FALLBACKS) {
+      return STATUS_FALLBACKS[status]
     }
   }
   return fallback
