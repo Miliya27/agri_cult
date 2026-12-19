@@ -109,3 +109,11 @@ class ScheduleEntryOut(BaseModel):
 class ScheduleResponse(BaseModel):
     items: list[ScheduleEntryOut]
     total: int
+
+
+class AllocationExplainResponse(BaseModel):
+    booking_id: int
+    booking_status: str
+    allocation_id: int | None
+    stored_reason: str | None
+    rejected: list[AllocationRejectionOut]
