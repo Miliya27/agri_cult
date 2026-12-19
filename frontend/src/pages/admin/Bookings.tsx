@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { listVillages } from '@/api/auth'
 import { listBookings, rejectBooking } from '@/api/bookings'
+import { listFarmers } from '@/api/farmers'
+import { listFields } from '@/api/fields'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -36,9 +38,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatDateTime, formatInr } from '@/lib/format'
+import { formatDateTime, formatInr, getIstDateKey } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
-import type { Booking, BookingStatus, Village } from '@/types/api'
+import type { Booking, BookingStatus, Farmer, Field as FieldRecord, Village } from '@/types/api'
 
 const PAGE_SIZE = 10
 const BOOKING_STATUSES: BookingStatus[] = [
@@ -46,7 +48,8 @@ const BOOKING_STATUSES: BookingStatus[] = [
   'allocated',
   'in_progress',
   'completed',
-  'confirmed',
+  'billed',
+  'closed',
   'cancelled',
   'rejected',
 ]
@@ -130,6 +133,8 @@ function RejectBookingBody({
 
 export function AdminBookings() {
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [farmers, setFarmers] = useState<Farmer[]>([])
+  const [fields, setFields] = useState<FieldRecord[]>([])
   const [villages, setVillages] = useState<Village[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
@@ -152,11 +157,15 @@ export function AdminBookings() {
     setLoading(true)
     setError(null)
     try {
-      const [bookingsRes, villagesRes] = await Promise.all([
+      const [bookingsRes, farmersRes, fieldsRes, villagesRes] = await Promise.all([
         listBookings({ limit: 100 }),
+        listFarmers({ limit: 100 }),
+        listFields({ limit: 100 }),
         listVillages(),
       ])
       setBookings(bookingsRes.items)
+      setFarmers(farmersRes.items)
+      setFields(fieldsRes.items)
       setVillages(villagesRes.items)
     } catch (err) {
       setError(err)
@@ -167,10 +176,17 @@ export function AdminBookings() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listBookings({ limit: 100 }), listVillages()])
-      .then(([bookingsRes, villagesRes]) => {
+    Promise.all([
+      listBookings({ limit: 100 }),
+      listFarmers({ limit: 100 }),
+      listFields({ limit: 100 }),
+      listVillages(),
+    ])
+      .then(([bookingsRes, farmersRes, fieldsRes, villagesRes]) => {
         if (!cancelled) {
           setBookings(bookingsRes.items)
+          setFarmers(farmersRes.items)
+          setFields(fieldsRes.items)
           setVillages(villagesRes.items)
         }
       })
@@ -185,6 +201,16 @@ export function AdminBookings() {
     }
   }, [])
 
+  const farmerNames = useMemo(
+    () => new Map(farmers.map((farmer) => [farmer.id, farmer.name])),
+    [farmers],
+  )
+
+  const fieldNames = useMemo(
+    () => new Map(fields.map((field) => [field.id, field.name])),
+    [fields],
+  )
+
   const villageNames = useMemo(
     () => new Map(villages.map((village) => [village.id, village.name])),
     [villages],
@@ -197,19 +223,38 @@ export function AdminBookings() {
       if (villageFilter !== 'all' && String(booking.village_id ?? '') !== villageFilter) {
         return false
       }
-      const dayKey = booking.requested_start.slice(0, 10)
+      const dayKey = getIstDateKey(booking.requested_start)
       if (fromDate && dayKey < fromDate) return false
       if (toDate && dayKey > toDate) return false
       if (query) {
+        const farmerName = booking.farmer_name ?? farmerNames.get(booking.farmer_id) ?? ''
+        const fieldName = booking.field_name ?? fieldNames.get(booking.field_id) ?? ''
+        const villageName =
+          booking.village_name ??
+          (booking.village_id !== undefined ? villageNames.get(booking.village_id) : undefined) ??
+          ''
         const matchesId = String(booking.id).includes(query)
-        const matchesFarmer = (booking.farmer_name ?? '').toLowerCase().includes(query)
-        const matchesField = (booking.field_name ?? '').toLowerCase().includes(query)
+        const matchesFarmer = farmerName.toLowerCase().includes(query)
+        const matchesField = fieldName.toLowerCase().includes(query)
+        const matchesVillage = villageName.toLowerCase().includes(query)
         const matchesType = booking.machine_type.toLowerCase().includes(query)
-        if (!matchesId && !matchesFarmer && !matchesField && !matchesType) return false
+        if (!matchesId && !matchesFarmer && !matchesField && !matchesVillage && !matchesType) {
+          return false
+        }
       }
       return true
     })
-  }, [bookings, search, statusFilter, villageFilter, fromDate, toDate])
+  }, [
+    bookings,
+    farmerNames,
+    fieldNames,
+    villageNames,
+    search,
+    statusFilter,
+    villageFilter,
+    fromDate,
+    toDate,
+  ])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
@@ -383,12 +428,16 @@ export function AdminBookings() {
                 </TableHeader>
                 <TableBody>
                   {paginated.map((booking) => {
+                    const farmerName =
+                      booking.farmer_name ?? farmerNames.get(booking.farmer_id)
+                    const fieldName =
+                      booking.field_name ?? fieldNames.get(booking.field_id)
                     const villageName =
                       booking.village_name ??
                       (booking.village_id ? villageNames.get(booking.village_id) : undefined)
                     const canAllocate = booking.status === 'requested'
-                    const canReject =
-                      booking.status === 'requested' || booking.status === 'allocated'
+                    // Backend ALLOWED_TRANSITIONS only permits rejecting from 'requested'.
+                    const canReject = booking.status === 'requested'
 
                     return (
                       <TableRow key={booking.id}>
@@ -396,11 +445,11 @@ export function AdminBookings() {
                           #{booking.id}
                         </TableCell>
                         <TableCell className="font-medium">
-                          {booking.farmer_name ?? `Farmer #${booking.farmer_id}`}
+                          {farmerName ?? `Farmer #${booking.farmer_id}`}
                         </TableCell>
                         <TableCell>{booking.machine_type}</TableCell>
                         <TableCell className="text-muted-foreground">
-                          {[booking.field_name, villageName].filter(Boolean).join(' · ') ||
+                          {[fieldName, villageName].filter(Boolean).join(' · ') ||
                             `Field #${booking.field_id}`}
                         </TableCell>
                         <TableCell className="text-muted-foreground">

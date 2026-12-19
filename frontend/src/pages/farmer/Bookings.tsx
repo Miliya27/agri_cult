@@ -2,7 +2,9 @@ import { CalendarPlus, ChevronRight, ClipboardList } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import { listVillages } from '@/api/auth'
 import { cancelBooking, listBookings } from '@/api/bookings'
+import { listFields } from '@/api/fields'
 import { confirmJob, listJobs } from '@/api/jobs'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
@@ -14,7 +16,7 @@ import { useAuth } from '@/context/AuthContext'
 import { formatDateTime, formatInr } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import { cn } from '@/lib/utils'
-import type { Booking, BookingStatus, Job } from '@/types/api'
+import type { Booking, BookingStatus, Field, Job, Village } from '@/types/api'
 
 type StatusFilter = 'all' | BookingStatus
 
@@ -24,7 +26,8 @@ const FILTER_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'allocated', label: STRINGS.statuses.allocated },
   { value: 'in_progress', label: STRINGS.statuses.in_progress },
   { value: 'completed', label: STRINGS.statuses.completed },
-  { value: 'confirmed', label: STRINGS.statuses.confirmed },
+  { value: 'billed', label: STRINGS.statuses.billed },
+  { value: 'closed', label: STRINGS.statuses.closed },
   { value: 'cancelled', label: STRINGS.statuses.cancelled },
   { value: 'rejected', label: STRINGS.statuses.rejected },
 ]
@@ -35,40 +38,52 @@ export function FarmerBookings() {
 
   const [bookings, setBookings] = useState<Booking[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
+  const [fields, setFields] = useState<Field[]>([])
+  const [villages, setVillages] = useState<Village[]>([])
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
 
+  const refetchBookings = useCallback(async () => {
+    const [bookingsRes, jobsRes, fieldsRes, villagesRes] = await Promise.all([
+      listBookings({ limit: 100 }),
+      listJobs({ limit: 100 }),
+      listFields({ limit: 100 }),
+      listVillages(),
+    ])
+    setBookings(bookingsRes.items)
+    setJobs(jobsRes.items)
+    setFields(fieldsRes.items)
+    setVillages(villagesRes.items)
+  }, [])
+
   const loadBookings = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const response = await listBookings({ limit: 100 })
-      setBookings(response.items)
+      await refetchBookings()
     } catch (err) {
       setError(err)
     } finally {
       setLoading(false)
     }
-  }, [])
-
-  const refetchBookings = useCallback(async () => {
-    const [bookingsRes, jobsRes] = await Promise.all([
-      listBookings({ limit: 100 }),
-      listJobs({ limit: 100 }),
-    ])
-    setBookings(bookingsRes.items)
-    setJobs(jobsRes.items)
-  }, [])
+  }, [refetchBookings])
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listBookings({ limit: 100 }), listJobs({ limit: 100 })])
-      .then(([bookingsRes, jobsRes]) => {
+    Promise.all([
+      listBookings({ limit: 100 }),
+      listJobs({ limit: 100 }),
+      listFields({ limit: 100 }),
+      listVillages(),
+    ])
+      .then(([bookingsRes, jobsRes, fieldsRes, villagesRes]) => {
         if (!cancelled) {
           setBookings(bookingsRes.items)
           setJobs(jobsRes.items)
+          setFields(fieldsRes.items)
+          setVillages(villagesRes.items)
         }
       })
       .catch((err: unknown) => {
@@ -85,6 +100,27 @@ export function FarmerBookings() {
       cancelled = true
     }
   }, [])
+
+  const fieldNames = useMemo(
+    () => new Map(fields.map((field) => [field.id, field.name])),
+    [fields],
+  )
+
+  const villageNames = useMemo(
+    () => new Map(villages.map((village) => [village.id, village.name])),
+    [villages],
+  )
+
+  const getFieldLabel = useCallback(
+    (booking: Booking): string => {
+      const fieldName = booking.field_name ?? fieldNames.get(booking.field_id)
+      const villageName =
+        booking.village_name ??
+        (booking.village_id !== undefined ? villageNames.get(booking.village_id) : undefined)
+      return [fieldName, villageName].filter(Boolean).join(' · ') || `Field #${booking.field_id}`
+    },
+    [fieldNames, villageNames],
+  )
 
   const scopedBookings = useMemo(() => {
     if (farmerId === undefined) return bookings
@@ -212,8 +248,7 @@ export function FarmerBookings() {
                     {STRINGS.pages.farmer.bookingIdPrefix}
                     {booking.id}
                     {' · '}
-                    {[booking.field_name, booking.village_name].filter(Boolean).join(' · ') ||
-                      `Field #${booking.field_id}`}
+                    {getFieldLabel(booking)}
                   </p>
                   <p className="text-sm text-foreground">
                     {formatDateTime(booking.requested_start)}
@@ -234,6 +269,7 @@ export function FarmerBookings() {
 
       <BookingDetailDrawer
         booking={selectedBooking}
+        fieldLabel={selectedBooking ? getFieldLabel(selectedBooking) : undefined}
         completedJob={selectedJob}
         onClose={() => setSelectedId(null)}
         onCancelBooking={handleCancelBooking}

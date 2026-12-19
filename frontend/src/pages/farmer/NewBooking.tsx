@@ -39,6 +39,7 @@ import {
   formatInr,
   formatRateWithUnit,
   formatUnitPlural,
+  istDateTimeInputToUtcIso,
   multiplyRateByQuantity,
 } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
@@ -194,8 +195,8 @@ export function FarmerNewBooking() {
       errors.fieldId = STRINGS.pages.farmer.bookFieldError
     }
 
-    const parsedDate = requestedStart ? new Date(requestedStart) : null
-    if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+    const utcStart = requestedStart ? istDateTimeInputToUtcIso(requestedStart) : ''
+    if (!utcStart) {
       errors.requestedStart = STRINGS.pages.farmer.bookDateTimeError
     }
 
@@ -214,13 +215,22 @@ export function FarmerNewBooking() {
 
   const handleSubmit = async () => {
     if (!selectedMachineType || !selectedField || !requestedStart) return
+    const utcStart = istDateTimeInputToUtcIso(requestedStart)
+    if (!utcStart) {
+      setStep2Errors((prev) => ({
+        ...prev,
+        requestedStart: STRINGS.pages.farmer.bookDateTimeError,
+      }))
+      setStep(2)
+      return
+    }
     setSubmitError(null)
     setSubmitting(true)
     try {
       await createBooking({
         field_id: selectedField.id,
         machine_type_id: selectedMachineType.id,
-        requested_start: new Date(requestedStart).toISOString(),
+        requested_start: utcStart,
         estimated_quantity: Number(quantity).toFixed(2),
         notes: notes.trim() ? notes.trim() : null,
       })
@@ -571,7 +581,7 @@ export function FarmerNewBooking() {
                   {STRINGS.pages.farmer.bookReviewStart}
                 </dt>
                 <dd className="font-medium text-foreground">
-                  {formatDateTime(new Date(requestedStart).toISOString())}
+                  {formatDateTime(istDateTimeInputToUtcIso(requestedStart))}
                 </dd>
               </div>
 

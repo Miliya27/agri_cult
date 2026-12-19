@@ -43,6 +43,7 @@ apiClient.interceptors.response.use(
 const STATUS_FALLBACKS: Record<number, string> = {
   401: 'Please sign in to continue.',
   403: 'You do not have permission to perform this action.',
+  404: 'The requested record was not found.',
   409: 'This action conflicts with the current record state.',
   422: 'Please check the entered details and try again.',
 }

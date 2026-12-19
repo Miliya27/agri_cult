@@ -7,18 +7,29 @@ const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2,
 })
 
+const IST_TIME_ZONE = 'Asia/Kolkata'
+
 const DATE_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: IST_TIME_ZONE,
   day: 'numeric',
   month: 'short',
   year: 'numeric',
 })
 
 const DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: IST_TIME_ZONE,
   day: 'numeric',
   month: 'short',
   year: 'numeric',
   hour: 'numeric',
   minute: '2-digit',
+})
+
+const IST_DATE_KEY_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: IST_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
 })
 
 export const CROP_OPTIONS = [
@@ -122,7 +133,29 @@ export function formatDateTime(iso: IsoTimestamp): string {
   if (Number.isNaN(date.getTime())) {
     return iso
   }
-  return DATE_TIME_FORMATTER.format(date)
+  return `${DATE_TIME_FORMATTER.format(date)} IST`
+}
+
+/** Converts a datetime-local value (YYYY-MM-DDTHH:mm) interpreted as IST to a UTC ISO string. */
+export function istDateTimeInputToUtcIso(value: string): IsoTimestamp {
+  const trimmed = value.trim()
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?$/.exec(trimmed)
+  const parsed = match
+    ? new Date(`${match[1]}:${match[2] ?? '00'}+05:30`)
+    : new Date(trimmed)
+  if (Number.isNaN(parsed.getTime())) {
+    return ''
+  }
+  return parsed.toISOString()
+}
+
+/** Returns YYYY-MM-DD in IST for date-range filtering. */
+export function getIstDateKey(iso: IsoTimestamp): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return iso.slice(0, 10)
+  }
+  return IST_DATE_KEY_FORMATTER.format(date)
 }
 
 export function getGreetingPrefix(date = new Date()): 'morning' | 'afternoon' | 'evening' {
@@ -150,6 +183,7 @@ export function formatTime(iso: IsoTimestamp): string {
     return iso
   }
   return new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIME_ZONE,
     hour: 'numeric',
     minute: '2-digit',
   }).format(date)

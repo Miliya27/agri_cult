@@ -245,13 +245,14 @@ export interface UpdateOperatorRequest {
 
 // --- Bookings ---
 
-/** Assumed lifecycle union pending missing section 2.4 in docs/SCHEMA.md. */
+/** Matches backend ALLOWED_TRANSITIONS in app/services/booking_service.py. */
 export type BookingStatus =
   | 'requested'
   | 'allocated'
   | 'in_progress'
   | 'completed'
-  | 'confirmed'
+  | 'billed'
+  | 'closed'
   | 'cancelled'
   | 'rejected'
 
@@ -293,7 +294,7 @@ export interface Booking {
   machine_type_id: number
   machine_type: string
   requested_start: IsoTimestamp
-  estimated_duration_minutes: number
+  estimated_duration_minutes: number | null
   estimated_quantity: DecimalString
   estimated_cost: DecimalString
   priority: BookingPriority
@@ -315,8 +316,9 @@ export interface RejectBookingRequest {
 
 export interface BookingListParams extends PaginationParams {
   status?: BookingStatus
-  field_id?: number
-  machine_type_id?: number
+  village_id?: number
+  from?: IsoTimestamp
+  to?: IsoTimestamp
 }
 
 // --- Allocation & Schedule ---
