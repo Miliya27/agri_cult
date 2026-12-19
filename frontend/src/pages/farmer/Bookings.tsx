@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { cancelBooking, listBookings } from '@/api/bookings'
+import { confirmJob, listJobs } from '@/api/jobs'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -13,7 +14,7 @@ import { useAuth } from '@/context/AuthContext'
 import { formatDateTime, formatInr } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import { cn } from '@/lib/utils'
-import type { Booking, BookingStatus } from '@/types/api'
+import type { Booking, BookingStatus, Job } from '@/types/api'
 
 type StatusFilter = 'all' | BookingStatus
 
@@ -33,6 +34,7 @@ export function FarmerBookings() {
   const farmerId = user?.farmer_id
 
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [jobs, setJobs] = useState<Job[]>([])
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
@@ -52,16 +54,21 @@ export function FarmerBookings() {
   }, [])
 
   const refetchBookings = useCallback(async () => {
-    const response = await listBookings({ limit: 100 })
-    setBookings(response.items)
+    const [bookingsRes, jobsRes] = await Promise.all([
+      listBookings({ limit: 100 }),
+      listJobs({ limit: 100 }),
+    ])
+    setBookings(bookingsRes.items)
+    setJobs(jobsRes.items)
   }, [])
 
   useEffect(() => {
     let cancelled = false
-    listBookings({ limit: 100 })
-      .then((response) => {
+    Promise.all([listBookings({ limit: 100 }), listJobs({ limit: 100 })])
+      .then(([bookingsRes, jobsRes]) => {
         if (!cancelled) {
-          setBookings(response.items)
+          setBookings(bookingsRes.items)
+          setJobs(jobsRes.items)
         }
       })
       .catch((err: unknown) => {
@@ -99,6 +106,20 @@ export function FarmerBookings() {
     await refetchBookings()
     toast.success(STRINGS.pages.farmer.bookingCancelSuccessToast)
   }
+
+  const handleConfirmJob = async (jobId: number) => {
+    await confirmJob(jobId)
+    await refetchBookings()
+    toast.success(STRINGS.pages.farmer.duesConfirmSuccessToast)
+  }
+
+  const selectedJob = useMemo(
+    () =>
+      selectedBooking
+        ? (jobs.find((job) => job.booking_id === selectedBooking.id) ?? null)
+        : null,
+    [jobs, selectedBooking],
+  )
 
   return (
     <section className="space-y-5">
@@ -213,8 +234,10 @@ export function FarmerBookings() {
 
       <BookingDetailDrawer
         booking={selectedBooking}
+        completedJob={selectedJob}
         onClose={() => setSelectedId(null)}
         onCancelBooking={handleCancelBooking}
+        onConfirmJob={handleConfirmJob}
       />
     </section>
   )

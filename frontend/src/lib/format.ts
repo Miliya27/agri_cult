@@ -128,3 +128,53 @@ export function getGreetingPrefix(date = new Date()): 'morning' | 'afternoon' | 
   if (hour < 17) return 'afternoon'
   return 'evening'
 }
+
+export function isToday(iso?: IsoTimestamp | null): boolean {
+  if (!iso) return false
+  const target = new Date(iso)
+  if (Number.isNaN(target.getTime())) return false
+  const now = new Date()
+  return (
+    target.getFullYear() === now.getFullYear() &&
+    target.getMonth() === now.getMonth() &&
+    target.getDate() === now.getDate()
+  )
+}
+
+export function formatTime(iso: IsoTimestamp): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return iso
+  }
+  return new Intl.DateTimeFormat('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
+}
+
+export function formatElapsed(startedAt: IsoTimestamp, nowMs: number): string {
+  const startMs = Date.parse(startedAt)
+  if (Number.isNaN(startMs)) return '00:00:00'
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startMs) / 1000))
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':')
+}
+
+export function buildMapsUrl(
+  latitude?: DecimalString | null,
+  longitude?: DecimalString | null,
+  villageName?: string | null,
+): string | null {
+  const lat = latitude !== null && latitude !== undefined ? Number(latitude) : Number.NaN
+  const lng = longitude !== null && longitude !== undefined ? Number(longitude) : Number.NaN
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+  }
+  if (villageName && villageName.trim().length > 0) {
+    const query = `${villageName.trim()}, Indore, Madhya Pradesh`
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+  }
+  return null
+}

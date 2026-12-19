@@ -1,7 +1,7 @@
 import { STRINGS } from '@/lib/strings'
-import type { BookingStatus, InvoiceStatus, JobStatus } from '@/types/api'
+import type { BookingStatus, InvoiceStatus, JobStatus, MachineStatus } from '@/types/api'
 
-export type AppStatus = BookingStatus | JobStatus | InvoiceStatus
+export type AppStatus = BookingStatus | JobStatus | InvoiceStatus | MachineStatus
 
 export interface StatusStyle {
   label: string
@@ -37,6 +37,12 @@ export const STATUS_STYLES: Record<AppStatus, StatusStyle> = {
   unpaid: { label: STRINGS.statuses.unpaid, className: RED },
   partial: { label: STRINGS.statuses.partial, className: AMBER },
   paid: { label: STRINGS.statuses.paid, className: GREEN_SOLID },
+
+  // Machine statuses
+  available: { label: STRINGS.statuses.available, className: GREEN_SOFT },
+  maintenance: { label: STRINGS.statuses.maintenance, className: AMBER },
+  broken: { label: STRINGS.statuses.broken, className: RED },
+  retired: { label: STRINGS.statuses.retired, className: NEUTRAL },
 }
 
 export function getStatusStyle(status: AppStatus): StatusStyle {
