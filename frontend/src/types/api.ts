@@ -350,6 +350,7 @@ export interface AllocationAlternative {
   operator_name?: string | null
   slot_start?: IsoTimestamp
   slot_end?: IsoTimestamp
+  travel_buffer_minutes?: number
   score: number
   reason: string
 }
@@ -386,9 +387,35 @@ export interface Allocation {
   slot_start: IsoTimestamp
   slot_end: IsoTimestamp
   travel_buffer_minutes: number
-  score: number
-  reason: string
+  score: number | DecimalString | null
+  reason: string | null
   status: AllocationStatus
+  job_id?: number
+}
+
+export interface BatchSuggestRequest {
+  date: string
+}
+
+export interface BatchSuggestResponse {
+  date: string
+  items: AllocationSuggestResponse[]
+  total: number
+}
+
+export interface AllocationReleaseResponse {
+  id: number
+  booking_id: number
+  status: AllocationStatus
+  booking_status: BookingStatus
+}
+
+export interface AllocationExplainResponse {
+  booking_id: number
+  booking_status: BookingStatus
+  allocation_id: number | null
+  stored_reason: string | null
+  rejected: RejectedCandidate[]
 }
 
 export interface ScheduleParams {
@@ -405,11 +432,12 @@ export interface ScheduleItem {
   machine_name: string
   operator_id: number | null
   operator_name: string | null
+  farmer_name?: string
   village_name?: string
   slot_start: IsoTimestamp
   slot_end: IsoTimestamp
-  travel_buffer_minutes: number
-  status: AllocationStatus
+  travel_buffer_minutes?: number
+  status?: AllocationStatus
   booking_status?: BookingStatus
 }
 

@@ -158,6 +158,11 @@ export function getIstDateKey(iso: IsoTimestamp): string {
   return IST_DATE_KEY_FORMATTER.format(date)
 }
 
+/** Returns today's YYYY-MM-DD in IST. */
+export function getIstTodayDateKey(): string {
+  return IST_DATE_KEY_FORMATTER.format(new Date())
+}
+
 export function getGreetingPrefix(date = new Date()): 'morning' | 'afternoon' | 'evening' {
   const hour = date.getHours()
   if (hour < 12) return 'morning'

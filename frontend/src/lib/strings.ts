@@ -491,6 +491,9 @@ export const STRINGS = {
       scheduleEmptyMachines: 'No machines available to display on the schedule.',
       scheduleDetailTitle: 'Scheduled slot',
       scheduleBufferPrefix: 'Travel buffer',
+      scheduleReleaseAction: 'Release allocation',
+      scheduleReleasingAction: 'Releasing...',
+      scheduleReleasedToast: 'Allocation released. Booking returned to requested.',
       // Jobs
       jobsSubtitle: 'Inspect meters, hours, acres, photos, fuel logs, and farmer confirmations.',
       jobsDetailTitle: 'Job details',

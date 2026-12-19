@@ -12,13 +12,16 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { confirmAllocation, suggestAllocation } from '@/api/allocation'
+import { confirmAllocation, suggestAllocation, suggestBatch } from '@/api/allocation'
+import { listVillages } from '@/api/auth'
 import { listBookings } from '@/api/bookings'
 import {
   getApiErrorCode,
   getApiErrorMessage,
   getSlotConflictAlternatives,
 } from '@/api/client'
+import { listFarmers } from '@/api/farmers'
+import { listFields } from '@/api/fields'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -41,19 +44,28 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatDateTime, formatInr } from '@/lib/format'
+import {
+  formatDateTime,
+  formatInr,
+  getIstDateKey,
+  getIstTodayDateKey,
+} from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import { cn } from '@/lib/utils'
 import type {
   AllocationConfirmRequest,
   AllocationSuggestResponse,
   Booking,
+  Farmer,
+  Field as FieldRecord,
+  Village,
 } from '@/types/api'
 
 type SelectedCandidate = { kind: 'primary' } | { kind: 'alternative'; index: number } | null
 
 interface BatchRow {
-  booking: Booking
+  bookingId: number
+  booking?: Booking
   status: 'suggested' | 'no_resource' | 'error'
   result?: AllocationSuggestResponse
   errorMessage?: string
@@ -91,19 +103,14 @@ function buildConfirmPayload(
   return null
 }
 
-function toTodayDateString(): string {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
 export function AdminAllocation() {
   const [searchParams, setSearchParams] = useSearchParams()
   const queryBookingId = Number(searchParams.get('booking'))
 
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [farmers, setFarmers] = useState<Farmer[]>([])
+  const [fields, setFields] = useState<FieldRecord[]>([])
+  const [villages, setVillages] = useState<Village[]>([])
   const [loadingList, setLoadingList] = useState(true)
   const [listError, setListError] = useState<unknown>(null)
 
@@ -122,9 +129,10 @@ export function AdminAllocation() {
   const [conflictBanner, setConflictBanner] = useState<string | null>(null)
 
   // Batch state
-  const [batchDate, setBatchDate] = useState(toTodayDateString)
+  const [batchDate, setBatchDate] = useState(getIstTodayDateKey)
   const [batchLoading, setBatchLoading] = useState(false)
   const [batchRan, setBatchRan] = useState(false)
+  const [batchError, setBatchError] = useState<unknown>(null)
   const [batchRows, setBatchRows] = useState<BatchRow[]>([])
 
   const applyLoadedBookings = useCallback(
@@ -142,7 +150,7 @@ export function AdminAllocation() {
           prev !== null && items.some((item) => item.id === prev) ? prev : items[0].id,
         )
       }
-      setBatchDate((prev) => prev || items[0].requested_start.slice(0, 10))
+      setBatchDate((prev) => prev || getIstDateKey(items[0].requested_start))
     },
     [queryBookingId],
   )
@@ -151,8 +159,16 @@ export function AdminAllocation() {
     setLoadingList(true)
     setListError(null)
     try {
-      const response = await listBookings({ status: 'requested', limit: 100 })
-      applyLoadedBookings(response.items)
+      const [bookingsRes, farmersRes, fieldsRes, villagesRes] = await Promise.all([
+        listBookings({ status: 'requested', limit: 100 }),
+        listFarmers({ limit: 100 }),
+        listFields({ limit: 100 }),
+        listVillages(),
+      ])
+      setFarmers(farmersRes.items)
+      setFields(fieldsRes.items)
+      setVillages(villagesRes.items)
+      applyLoadedBookings(bookingsRes.items)
     } catch (err) {
       setListError(err)
     } finally {
@@ -162,12 +178,20 @@ export function AdminAllocation() {
 
   useEffect(() => {
     let cancelled = false
-    listBookings({ status: 'requested', limit: 100 })
-      .then((response) => {
+    Promise.all([
+      listBookings({ status: 'requested', limit: 100 }),
+      listFarmers({ limit: 100 }),
+      listFields({ limit: 100 }),
+      listVillages(),
+    ])
+      .then(([bookingsRes, farmersRes, fieldsRes, villagesRes]) => {
         if (!cancelled) {
-          applyLoadedBookings(response.items)
-          if (response.items.length > 0) {
-            setBatchDate(response.items[0].requested_start.slice(0, 10))
+          setFarmers(farmersRes.items)
+          setFields(fieldsRes.items)
+          setVillages(villagesRes.items)
+          applyLoadedBookings(bookingsRes.items)
+          if (bookingsRes.items.length > 0) {
+            setBatchDate(getIstDateKey(bookingsRes.items[0].requested_start))
           }
         }
       })
@@ -181,6 +205,37 @@ export function AdminAllocation() {
       cancelled = true
     }
   }, [applyLoadedBookings])
+
+  const farmerNames = useMemo(
+    () => new Map(farmers.map((farmer) => [farmer.id, farmer.name])),
+    [farmers],
+  )
+
+  const fieldNames = useMemo(
+    () => new Map(fields.map((field) => [field.id, field.name])),
+    [fields],
+  )
+
+  const villageNames = useMemo(
+    () => new Map(villages.map((village) => [village.id, village.name])),
+    [villages],
+  )
+
+  const bookingMap = useMemo(
+    () => new Map(bookings.map((booking) => [booking.id, booking])),
+    [bookings],
+  )
+
+  const getFarmerName = (booking: Booking): string =>
+    booking.farmer_name ?? farmerNames.get(booking.farmer_id) ?? `Farmer #${booking.farmer_id}`
+
+  const getFieldAndVillage = (booking: Booking): string => {
+    const fieldName = booking.field_name ?? fieldNames.get(booking.field_id)
+    const villageName =
+      booking.village_name ??
+      (booking.village_id !== undefined ? villageNames.get(booking.village_id) : undefined)
+    return [fieldName, villageName].filter(Boolean).join(' · ') || `Field #${booking.field_id}`
+  }
 
   const selectedBooking = useMemo(
     () => bookings.find((item) => item.id === selectedId) ?? null,
@@ -263,37 +318,24 @@ export function AdminAllocation() {
 
   const handleBatchSuggest = async () => {
     if (!batchDate) return
-    const matching = bookings.filter(
-      (booking) => booking.requested_start.slice(0, 10) === batchDate,
-    )
     setBatchRan(true)
-    if (matching.length === 0) {
-      setBatchRows([])
-      return
-    }
-
+    setBatchError(null)
     setBatchLoading(true)
-    const settled = await Promise.allSettled(
-      matching.map((booking) => suggestAllocation({ booking_id: booking.id })),
-    )
-
-    const rows: BatchRow[] = matching.map((booking, index) => {
-      const outcome = settled[index]
-      if (outcome.status === 'fulfilled') {
-        return {
-          booking,
-          status: outcome.value.allocation_status,
-          result: outcome.value,
-        }
-      }
-      return {
-        booking,
-        status: 'error',
-        errorMessage: getApiErrorMessage(outcome.reason),
-      }
-    })
-    setBatchRows(rows)
-    setBatchLoading(false)
+    try {
+      const response = await suggestBatch({ date: batchDate })
+      const rows: BatchRow[] = response.items.map((item) => ({
+        bookingId: item.booking_id,
+        booking: bookingMap.get(item.booking_id),
+        status: item.allocation_status,
+        result: item,
+      }))
+      setBatchRows(rows)
+    } catch (err) {
+      setBatchRows([])
+      setBatchError(err)
+    } finally {
+      setBatchLoading(false)
+    }
   }
 
   const canConfirm =
@@ -396,8 +438,12 @@ export function AdminAllocation() {
                       </Badge>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {booking.farmer_name ?? `Farmer #${booking.farmer_id}`}
-                      {booking.village_name ? ` · ${booking.village_name}` : ''}
+                      {getFarmerName(booking)}
+                      {booking.village_id !== undefined && villageNames.get(booking.village_id)
+                        ? ` · ${villageNames.get(booking.village_id)}`
+                        : booking.village_name
+                          ? ` · ${booking.village_name}`
+                          : ''}
                     </p>
                     <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
                       <span className="text-muted-foreground">
@@ -428,11 +474,9 @@ export function AdminAllocation() {
                       <StatusBadge status={selectedBooking.status} />
                     </div>
                     <CardDescription>
-                      {selectedBooking.farmer_name ?? `Farmer #${selectedBooking.farmer_id}`}
+                      {getFarmerName(selectedBooking)}
                       {' · '}
-                      {[selectedBooking.field_name, selectedBooking.village_name]
-                        .filter(Boolean)
-                        .join(' · ') || `Field #${selectedBooking.field_id}`}
+                      {getFieldAndVillage(selectedBooking)}
                     </CardDescription>
                   </div>
 
@@ -735,6 +779,8 @@ export function AdminAllocation() {
           <CardContent>
             {batchLoading ? (
               <LoadingSpinner className="py-8" />
+            ) : batchError ? (
+              <ErrorMessage error={batchError} onRetry={() => void handleBatchSuggest()} />
             ) : batchRows.length === 0 ? (
               <EmptyState title={STRINGS.pages.admin.allocationBatchEmpty} className="py-8" />
             ) : (
@@ -760,14 +806,14 @@ export function AdminAllocation() {
                   {batchRows.map((row) => {
                     const suggestion = row.result?.suggestion
                     return (
-                      <TableRow key={row.booking.id}>
+                      <TableRow key={row.bookingId}>
                         <TableCell className="tabular-nums text-muted-foreground">
-                          #{row.booking.id}
+                          #{row.bookingId}
                         </TableCell>
                         <TableCell className="font-medium">
-                          {row.booking.farmer_name ?? `Farmer #${row.booking.farmer_id}`}
+                          {row.booking ? getFarmerName(row.booking) : '—'}
                         </TableCell>
-                        <TableCell>{row.booking.machine_type}</TableCell>
+                        <TableCell>{row.booking?.machine_type ?? '—'}</TableCell>
                         <TableCell>
                           <Badge
                             variant="outline"
@@ -803,7 +849,7 @@ export function AdminAllocation() {
                             variant="outline"
                             size="sm"
                             onClick={() => {
-                              selectBooking(row.booking.id)
+                              selectBooking(row.bookingId)
                               if (row.result) {
                                 setSuggestionResult(row.result)
                                 setSelectedCandidate(

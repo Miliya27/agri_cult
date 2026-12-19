@@ -1,7 +1,9 @@
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getSchedule } from '@/api/allocation'
-import { listMachines } from '@/api/machines'
+import { toast } from 'sonner'
+import { getSchedule, releaseAllocation } from '@/api/allocation'
+import { listVillages } from '@/api/auth'
+import { listMachines, listMachineTypes } from '@/api/machines'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -12,14 +14,15 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, getIstTodayDateKey } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import { cn } from '@/lib/utils'
-import type { Machine, ScheduleItem } from '@/types/api'
+import type { Machine, MachineType, ScheduleItem, Village } from '@/types/api'
 
 type ViewMode = 'day' | 'week'
 
@@ -35,17 +38,10 @@ const HATCHED_STYLE = {
     'repeating-linear-gradient(45deg, transparent, transparent 6px, rgba(120, 120, 120, 0.16) 6px, rgba(120, 120, 120, 0.16) 12px)',
 } as const
 
-function toDateInput(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
 function addDays(dateStr: string, delta: number): string {
-  const date = new Date(`${dateStr}T00:00:00`)
-  date.setDate(date.getDate() + delta)
-  return toDateInput(date)
+  const date = new Date(`${dateStr}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + delta)
+  return date.toISOString().slice(0, 10)
 }
 
 function getWindowRange(dateStr: string, mode: ViewMode): {
@@ -55,28 +51,24 @@ function getWindowRange(dateStr: string, mode: ViewMode): {
   toIso: string
   weekDays: string[]
 } {
-  const start = new Date(`${dateStr}T00:00:00`)
   if (mode === 'day') {
-    const dayStart = new Date(start)
-    dayStart.setHours(DAY_START_HOUR, 0, 0, 0)
-    const dayEnd = new Date(start)
-    dayEnd.setHours(DAY_END_HOUR, 0, 0, 0)
+    const startHour = String(DAY_START_HOUR).padStart(2, '0')
+    const endHour = String(DAY_END_HOUR).padStart(2, '0')
     return {
-      startMs: dayStart.getTime(),
-      endMs: dayEnd.getTime(),
-      fromIso: new Date(`${dateStr}T00:00:00Z`).toISOString(),
-      toIso: new Date(`${dateStr}T23:59:59Z`).toISOString(),
+      startMs: Date.parse(`${dateStr}T${startHour}:00:00+05:30`),
+      endMs: Date.parse(`${dateStr}T${endHour}:00:00+05:30`),
+      fromIso: new Date(`${dateStr}T00:00:00+05:30`).toISOString(),
+      toIso: new Date(`${dateStr}T23:59:59+05:30`).toISOString(),
       weekDays: [dateStr],
     }
   }
 
   const weekDays = Array.from({ length: 7 }, (_, index) => addDays(dateStr, index))
-  const weekEnd = new Date(`${weekDays[6]}T23:59:59`)
   return {
-    startMs: start.getTime(),
-    endMs: weekEnd.getTime(),
-    fromIso: new Date(`${weekDays[0]}T00:00:00Z`).toISOString(),
-    toIso: new Date(`${weekDays[6]}T23:59:59Z`).toISOString(),
+    startMs: Date.parse(`${weekDays[0]}T00:00:00+05:30`),
+    endMs: Date.parse(`${weekDays[6]}T23:59:59+05:30`),
+    fromIso: new Date(`${weekDays[0]}T00:00:00+05:30`).toISOString(),
+    toIso: new Date(`${weekDays[6]}T23:59:59+05:30`).toISOString(),
     weekDays,
   }
 }
@@ -100,13 +92,17 @@ function getBarColorClass(item: ScheduleItem): string {
 
 export function AdminSchedule() {
   const [viewMode, setViewMode] = useState<ViewMode>('day')
-  const [selectedDate, setSelectedDate] = useState('2026-07-02')
+  const [selectedDate, setSelectedDate] = useState(getIstTodayDateKey)
 
   const [machines, setMachines] = useState<Machine[]>([])
+  const [machineTypes, setMachineTypes] = useState<MachineType[]>([])
+  const [villages, setVillages] = useState<Village[]>([])
   const [items, setItems] = useState<ScheduleItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [activeSlot, setActiveSlot] = useState<ScheduleItem | null>(null)
+  const [releasing, setReleasing] = useState(false)
+  const [releaseError, setReleaseError] = useState<unknown>(null)
 
   const windowRange = useMemo(
     () => getWindowRange(selectedDate, viewMode),
@@ -117,11 +113,15 @@ export function AdminSchedule() {
     setLoading(true)
     setError(null)
     try {
-      const [machinesRes, scheduleRes] = await Promise.all([
+      const [machinesRes, typesRes, villagesRes, scheduleRes] = await Promise.all([
         listMachines({ limit: 100 }),
+        listMachineTypes(),
+        listVillages(),
         getSchedule({ from: windowRange.fromIso, to: windowRange.toIso }),
       ])
       setMachines(machinesRes.items)
+      setMachineTypes(typesRes.items)
+      setVillages(villagesRes.items)
       setItems(scheduleRes.items)
     } catch (err) {
       setError(err)
@@ -134,11 +134,15 @@ export function AdminSchedule() {
     let cancelled = false
     Promise.all([
       listMachines({ limit: 100 }),
+      listMachineTypes(),
+      listVillages(),
       getSchedule({ from: windowRange.fromIso, to: windowRange.toIso }),
     ])
-      .then(([machinesRes, scheduleRes]) => {
+      .then(([machinesRes, typesRes, villagesRes, scheduleRes]) => {
         if (!cancelled) {
           setMachines(machinesRes.items)
+          setMachineTypes(typesRes.items)
+          setVillages(villagesRes.items)
           setItems(scheduleRes.items)
         }
       })
@@ -152,6 +156,32 @@ export function AdminSchedule() {
       cancelled = true
     }
   }, [windowRange.fromIso, windowRange.toIso])
+
+  const typeNames = useMemo(
+    () => new Map(machineTypes.map((type) => [type.id, type.name])),
+    [machineTypes],
+  )
+
+  const villageNames = useMemo(
+    () => new Map(villages.map((village) => [village.id, village.name])),
+    [villages],
+  )
+
+  const handleReleaseSlot = async () => {
+    if (!activeSlot) return
+    setReleasing(true)
+    setReleaseError(null)
+    try {
+      await releaseAllocation(activeSlot.allocation_id)
+      toast.success(STRINGS.pages.admin.scheduleReleasedToast)
+      setActiveSlot(null)
+      await loadSchedule()
+    } catch (err) {
+      setReleaseError(err)
+    } finally {
+      setReleasing(false)
+    }
+  }
 
   const totalSpanMs = Math.max(1, windowRange.endMs - windowRange.startMs)
   const columnCount = viewMode === 'day' ? DAY_HOURS.length : 7
@@ -225,7 +255,7 @@ export function AdminSchedule() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setSelectedDate(toDateInput(new Date()))}
+              onClick={() => setSelectedDate(getIstTodayDateKey())}
               className="h-9"
             >
               {STRINGS.pages.admin.scheduleToday}
@@ -289,10 +319,11 @@ export function AdminSchedule() {
                           </div>
                         ))
                       : windowRange.weekDays.map((day) => {
-                          const d = new Date(`${day}T00:00:00`)
+                          const d = new Date(`${day}T00:00:00+05:30`)
                           return (
                             <div key={day} className="border-l border-border/60 pl-1.5">
                               {d.toLocaleDateString('en-IN', {
+                                timeZone: 'Asia/Kolkata',
                                 weekday: 'short',
                                 day: 'numeric',
                                 month: 'short',
@@ -321,7 +352,14 @@ export function AdminSchedule() {
                             {machine.name}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {machine.home_village_name ?? machine.machine_type_name ?? ''}
+                            {[
+                              machine.home_village_name ??
+                                villageNames.get(machine.home_village_id),
+                              machine.machine_type_name ??
+                                typeNames.get(machine.machine_type_id),
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </p>
                         </div>
 
@@ -371,7 +409,10 @@ export function AdminSchedule() {
                                 <button
                                   key={slot.allocation_id}
                                   type="button"
-                                  onClick={() => setActiveSlot(slot)}
+                                  onClick={() => {
+                                    setReleaseError(null)
+                                    setActiveSlot(slot)
+                                  }}
                                   style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                                   className={cn(
                                     'absolute inset-y-1.5 flex items-center overflow-hidden rounded border px-2 text-left text-xs font-medium transition-opacity hover:opacity-90',
@@ -399,7 +440,10 @@ export function AdminSchedule() {
       <Dialog
         open={Boolean(activeSlot)}
         onOpenChange={(open) => {
-          if (!open) setActiveSlot(null)
+          if (!open && !releasing) {
+            setActiveSlot(null)
+            setReleaseError(null)
+          }
         }}
       >
         <DialogContent className="sm:max-w-sm">
@@ -411,52 +455,87 @@ export function AdminSchedule() {
             <DialogDescription>{activeSlot?.machine_name}</DialogDescription>
           </DialogHeader>
           {activeSlot && (
-            <dl className="divide-y divide-border text-sm">
-              <div className="flex items-center justify-between gap-3 py-2">
-                <dt className="text-muted-foreground">
-                  {STRINGS.pages.admin.allocationOperatorLabel}
-                </dt>
-                <dd className="font-medium text-foreground">
-                  {activeSlot.operator_name ?? STRINGS.pages.farmer.bookingNoOperator}
-                </dd>
-              </div>
-              {activeSlot.village_name && (
+            <div className="space-y-4">
+              {Boolean(releaseError) && <ErrorMessage error={releaseError} />}
+              <dl className="divide-y divide-border text-sm">
+                {activeSlot.farmer_name && (
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-muted-foreground">
+                      {STRINGS.pages.admin.pendingColFarmer}
+                    </dt>
+                    <dd className="font-medium text-foreground">{activeSlot.farmer_name}</dd>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-3 py-2">
                   <dt className="text-muted-foreground">
-                    {STRINGS.auth.villageLabel}
+                    {STRINGS.pages.admin.allocationOperatorLabel}
                   </dt>
-                  <dd className="font-medium text-foreground">{activeSlot.village_name}</dd>
-                </div>
-              )}
-              <div className="flex flex-col gap-0.5 py-2">
-                <dt className="text-muted-foreground">
-                  {STRINGS.pages.admin.allocationSlotLabel}
-                </dt>
-                <dd className="font-medium text-foreground">
-                  {formatDateTime(activeSlot.slot_start)} –{' '}
-                  {formatDateTime(activeSlot.slot_end)}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-2">
-                <dt className="text-muted-foreground">
-                  {STRINGS.pages.admin.scheduleBufferPrefix}
-                </dt>
-                <dd className="font-medium tabular-nums text-foreground">
-                  {activeSlot.travel_buffer_minutes}{' '}
-                  {STRINGS.pages.admin.allocationMinutesSuffix}
-                </dd>
-              </div>
-              {activeSlot.booking_status && (
-                <div className="flex items-center justify-between gap-3 py-2">
-                  <dt className="text-muted-foreground">
-                    {STRINGS.pages.admin.pendingColStatus}
-                  </dt>
-                  <dd>
-                    <StatusBadge status={activeSlot.booking_status} />
+                  <dd className="font-medium text-foreground">
+                    {activeSlot.operator_name ?? STRINGS.pages.farmer.bookingNoOperator}
                   </dd>
                 </div>
-              )}
-            </dl>
+                {activeSlot.village_name && (
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-muted-foreground">
+                      {STRINGS.auth.villageLabel}
+                    </dt>
+                    <dd className="font-medium text-foreground">{activeSlot.village_name}</dd>
+                  </div>
+                )}
+                <div className="flex flex-col gap-0.5 py-2">
+                  <dt className="text-muted-foreground">
+                    {STRINGS.pages.admin.allocationSlotLabel}
+                  </dt>
+                  <dd className="font-medium text-foreground">
+                    {formatDateTime(activeSlot.slot_start)} –{' '}
+                    {formatDateTime(activeSlot.slot_end)}
+                  </dd>
+                </div>
+                {activeSlot.travel_buffer_minutes !== undefined && (
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-muted-foreground">
+                      {STRINGS.pages.admin.scheduleBufferPrefix}
+                    </dt>
+                    <dd className="font-medium tabular-nums text-foreground">
+                      {activeSlot.travel_buffer_minutes}{' '}
+                      {STRINGS.pages.admin.allocationMinutesSuffix}
+                    </dd>
+                  </div>
+                )}
+                {activeSlot.booking_status && (
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-muted-foreground">
+                      {STRINGS.pages.admin.pendingColStatus}
+                    </dt>
+                    <dd>
+                      <StatusBadge status={activeSlot.booking_status} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {activeSlot.booking_status === 'allocated' &&
+                activeSlot.status !== 'released' && (
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={releasing}
+                      onClick={() => void handleReleaseSlot()}
+                      className="w-full gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      {releasing && (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      )}
+                      <span>
+                        {releasing
+                          ? STRINGS.pages.admin.scheduleReleasingAction
+                          : STRINGS.pages.admin.scheduleReleaseAction}
+                      </span>
+                    </Button>
+                  </DialogFooter>
+                )}
+            </div>
           )}
         </DialogContent>
       </Dialog>
