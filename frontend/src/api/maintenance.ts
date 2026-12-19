@@ -1,12 +1,28 @@
 import { apiClient } from '@/api/client'
-import { createMockApiError, withMock } from '@/api/mock'
+import { createMockApiError, paginate, withMock } from '@/api/mock'
 import { mockMachines, mockMaintenanceRecords } from '@/api/mock/fixtures'
 import type {
   CreateMaintenanceRequest,
   MaintenanceRecord,
+  PaginatedResponse,
+  PaginationParams,
   ReportBreakdownRequest,
   UpdateMaintenanceRequest,
 } from '@/types/api'
+
+export async function listMaintenanceRecords(
+  params?: PaginationParams,
+): Promise<PaginatedResponse<MaintenanceRecord>> {
+  return withMock(
+    () => paginate(mockMaintenanceRecords, params),
+    async () => {
+      const { data } = await apiClient.get<PaginatedResponse<MaintenanceRecord>>('/maintenance', {
+        params,
+      })
+      return data
+    },
+  )
+}
 
 export async function reportBreakdown(
   payload: ReportBreakdownRequest,

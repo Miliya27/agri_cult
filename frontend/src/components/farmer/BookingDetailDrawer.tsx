@@ -1,4 +1,4 @@
-import { Check, Circle, Loader2, X, XCircle } from 'lucide-react'
+import { Check, CheckCircle2, Circle, Loader2, X, XCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ErrorMessage } from '@/components/ErrorMessage'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -14,7 +14,7 @@ import {
 import { formatDateTime, formatInr } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import { cn } from '@/lib/utils'
-import type { Booking, BookingStatus } from '@/types/api'
+import type { Booking, BookingStatus, Job } from '@/types/api'
 
 const LIFECYCLE_STEPS: BookingStatus[] = [
   'requested',
@@ -56,18 +56,24 @@ function buildTimeline(status: BookingStatus): TimelineStep[] {
 
 interface BookingDetailDrawerProps {
   booking: Booking | null
+  completedJob?: Job | null
   onClose: () => void
   onCancelBooking: (bookingId: number) => Promise<void>
+  onConfirmJob?: (jobId: number) => Promise<void>
 }
 
 export function BookingDetailDrawer({
   booking,
+  completedJob,
   onClose,
   onCancelBooking,
+  onConfirmJob,
 }: BookingDetailDrawerProps) {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<unknown>(null)
+  const [confirmingJob, setConfirmingJob] = useState(false)
+  const [confirmJobError, setConfirmJobError] = useState<unknown>(null)
 
   useEffect(() => {
     if (!booking) return
@@ -298,6 +304,35 @@ export function BookingDetailDrawer({
               </ol>
             </div>
           </div>
+
+          {completedJob && completedJob.status === 'completed' && onConfirmJob && (
+            <div className="space-y-2 border-t border-border p-4">
+              {Boolean(confirmJobError) && <ErrorMessage error={confirmJobError} />}
+              <Button
+                type="button"
+                disabled={confirmingJob}
+                onClick={() => {
+                  setConfirmingJob(true)
+                  setConfirmJobError(null)
+                  onConfirmJob(completedJob.id)
+                    .catch((err: unknown) => setConfirmJobError(err))
+                    .finally(() => setConfirmingJob(false))
+                }}
+                className="h-11 w-full gap-2"
+              >
+                {confirmingJob ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                )}
+                <span>
+                  {confirmingJob
+                    ? STRINGS.pages.farmer.duesConfirmingWork
+                    : `${STRINGS.pages.farmer.duesConfirmWorkPrefix} ${completedJob.hours_worked ?? '0'} hours / ${completedJob.area_acres ?? '0'} acres`}
+                </span>
+              </Button>
+            </div>
+          )}
 
           {canCancel && (
             <div className="border-t border-border p-4">

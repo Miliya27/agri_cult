@@ -448,7 +448,12 @@ export interface Job {
   operator_name?: string | null
   farmer_name?: string
   field_name?: string
+  field_area_acres?: DecimalString | null
+  crop_type?: string | null
+  field_latitude?: DecimalString | null
+  field_longitude?: DecimalString | null
   village_name?: string
+  scheduled_start?: IsoTimestamp | null
   status: JobStatus
   started_at: IsoTimestamp | null
   completed_at: IsoTimestamp | null
