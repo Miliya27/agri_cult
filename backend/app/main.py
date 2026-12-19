@@ -6,6 +6,7 @@ from app.core.config import get_settings
 from app.core.errors import APIError, api_error_handler
 from app.routers import (
     allocation,
+    analytics,
     auth,
     billing,
     bookings,
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
     app.include_router(maintenance.router, prefix="/api/v1")
     app.include_router(tools.router, prefix="/api/v1")
     app.include_router(notifications.router, prefix="/api/v1")
+    app.include_router(analytics.router, prefix="/api/v1")
 
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
