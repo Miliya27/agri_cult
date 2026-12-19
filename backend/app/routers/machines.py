@@ -123,6 +123,18 @@ def create_machine(
     return _to_machine_response(_get_machine_or_404(db, machine.id))
 
 
+@router.get("/machines/service-due", response_model=PaginatedResponse[MachineResponse])
+def list_service_due_machines(
+    _admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[MachineResponse]:
+    rows = db.scalars(
+        select(Machine).options(joinedload(Machine.machine_type)).order_by(Machine.id)
+    ).all()
+    due_items = [_to_machine_response(row) for row in rows if _is_service_due(row)]
+    return PaginatedResponse(items=due_items, total=len(due_items))
+
+
 @router.get("/machines/{machine_id}", response_model=MachineResponse)
 def get_machine(
     machine_id: int,

@@ -4,7 +4,22 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.config import get_settings
 from app.core.errors import APIError, api_error_handler
-from app.routers import allocation, auth, billing, bookings, farmers, fields, jobs, machines, operators, payments, villages
+from app.routers import (
+    allocation,
+    auth,
+    billing,
+    bookings,
+    farmers,
+    fields,
+    jobs,
+    machines,
+    maintenance,
+    notifications,
+    operators,
+    payments,
+    tools,
+    villages,
+)
 from app.services.job_service import UPLOADS_DIR
 
 
@@ -31,6 +46,9 @@ def create_app() -> FastAPI:
     app.include_router(jobs.router, prefix="/api/v1")
     app.include_router(billing.router, prefix="/api/v1")
     app.include_router(payments.router, prefix="/api/v1")
+    app.include_router(maintenance.router, prefix="/api/v1")
+    app.include_router(tools.router, prefix="/api/v1")
+    app.include_router(notifications.router, prefix="/api/v1")
 
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
