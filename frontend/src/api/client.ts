@@ -1,5 +1,5 @@
 import axios, { type AxiosError } from 'axios'
-import type { AnyApiErrorResponse } from '@/types/api'
+import type { AllocationAlternative, AnyApiErrorResponse } from '@/types/api'
 
 export const TOKEN_STORAGE_KEY = 'dharti_token'
 
@@ -68,6 +68,22 @@ export function getApiErrorCode(error: unknown): string | undefined {
     const data = error.response?.data
     if (data && 'code' in data && typeof data.code === 'string' && data.code.trim().length > 0) {
       return data.code
+    }
+  }
+  return undefined
+}
+
+export function getSlotConflictAlternatives(
+  error: unknown,
+): AllocationAlternative[] | undefined {
+  if (axios.isAxiosError<AnyApiErrorResponse>(error)) {
+    const data = error.response?.data
+    if (
+      data &&
+      'alternatives' in data &&
+      Array.isArray(data.alternatives)
+    ) {
+      return data.alternatives
     }
   }
   return undefined
