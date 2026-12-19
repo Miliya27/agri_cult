@@ -11,15 +11,45 @@ import type {
   Village,
 } from '@/types/api'
 
+const mockRegisteredPasswords = new Map<string, string>()
+
 export async function register(payload: RegisterRequest): Promise<RegisterResponse> {
   return withMock(
     () => {
-      if (mockFarmers.some((farmer) => farmer.phone === payload.phone)) {
+      if (
+        mockFarmers.some((farmer) => farmer.phone === payload.phone) ||
+        payload.phone in mockAuthUsers
+      ) {
         throw createMockApiError(409, 'Phone number is already registered.', 'PHONE_EXISTS')
       }
-      const id = mockFarmers.length + 100
+      const userId = Math.max(100, ...Object.values(mockAuthUsers).map((user) => user.id)) + 1
+      const farmerId = Math.max(0, ...mockFarmers.map((farmer) => farmer.id)) + 1
+      const village = mockVillages.find((item) => item.id === payload.village_id)
+
+      mockFarmers.push({
+        id: farmerId,
+        user_id: userId,
+        name: payload.name,
+        phone: payload.phone,
+        village_id: payload.village_id,
+        village_name: village?.name,
+        group_rate_id: null,
+        group_rate_name: null,
+        address_note: null,
+        created_at: new Date().toISOString(),
+      })
+
+      mockAuthUsers[payload.phone] = {
+        id: userId,
+        name: payload.name,
+        role: 'farmer',
+        phone: payload.phone,
+        farmer_id: farmerId,
+      }
+      mockRegisteredPasswords.set(payload.phone, payload.password)
+
       return {
-        id,
+        id: userId,
         name: payload.name,
         phone: payload.phone,
         role: 'farmer',
@@ -36,7 +66,8 @@ export async function login(payload: LoginRequest): Promise<LoginResponse> {
   return withMock(
     () => {
       const user = mockAuthUsers[payload.phone]
-      if (!user || !payload.password) {
+      const expectedPassword = mockRegisteredPasswords.get(payload.phone)
+      if (!user || !payload.password || (expectedPassword !== undefined && expectedPassword !== payload.password)) {
         throw createMockApiError(401, 'Invalid phone or password.', 'INVALID_CREDENTIALS')
       }
       return {
