@@ -88,7 +88,11 @@ function getBarColorClass(item: ScheduleItem): string {
   if (item.booking_status === 'in_progress') {
     return 'border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-600 dark:bg-amber-950 dark:text-amber-100'
   }
-  if (item.booking_status === 'completed' || item.booking_status === 'confirmed') {
+  if (
+    item.booking_status === 'completed' ||
+    item.booking_status === 'billed' ||
+    item.booking_status === 'closed'
+  ) {
     return 'border-primary bg-primary text-primary-foreground'
   }
   return 'border-primary/40 bg-accent text-accent-foreground'
@@ -242,7 +246,7 @@ export function AdminSchedule() {
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="size-3 rounded-xs border border-primary bg-primary" />
-          {STRINGS.statuses.confirmed}
+          {STRINGS.statuses.completed} / {STRINGS.statuses.closed}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span

@@ -106,6 +106,8 @@ export const STRINGS = {
     in_progress: 'In progress',
     completed: 'Completed',
     confirmed: 'Confirmed',
+    billed: 'Billed',
+    closed: 'Closed',
     cancelled: 'Cancelled',
     rejected: 'Rejected',
     disputed: 'Disputed',

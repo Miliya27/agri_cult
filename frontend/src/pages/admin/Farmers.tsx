@@ -239,7 +239,7 @@ export function AdminFarmers() {
   const [viewingFarmer, setViewingFarmer] = useState<Farmer | null>(null)
 
   const refetchFarmers = useCallback(async () => {
-    const response = await listFarmers({ limit: 200 })
+    const response = await listFarmers({ limit: 100 })
     setFarmers(response.items)
   }, [])
 
@@ -248,7 +248,7 @@ export function AdminFarmers() {
     setError(null)
     try {
       const [farmersRes, villagesRes] = await Promise.all([
-        listFarmers({ limit: 200 }),
+        listFarmers({ limit: 100 }),
         listVillages(),
       ])
       setFarmers(farmersRes.items)
@@ -262,7 +262,7 @@ export function AdminFarmers() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listFarmers({ limit: 200 }), listVillages()])
+    Promise.all([listFarmers({ limit: 100 }), listVillages()])
       .then(([farmersRes, villagesRes]) => {
         if (!cancelled) {
           setFarmers(farmersRes.items)
@@ -420,7 +420,10 @@ export function AdminFarmers() {
                         </TableCell>
                         <TableCell>{villageName ?? `Village #${farmer.village_id}`}</TableCell>
                         <TableCell className="text-muted-foreground">
-                          {farmer.group_rate_name ?? STRINGS.pages.farmer.profileNoGroupRate}
+                          {farmer.group_rate_name ??
+                            (farmer.group_rate_id != null
+                              ? `Group rate #${farmer.group_rate_id}`
+                              : STRINGS.pages.farmer.profileNoGroupRate)}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="inline-flex items-center gap-1">

@@ -23,7 +23,7 @@ import type { Invoice, Job, Payment } from '@/types/api'
 
 export function FarmerDues() {
   const { user } = useAuth()
-  const farmerId = user?.farmer_id
+  const farmerId = user?.farmer_id ?? undefined
 
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
