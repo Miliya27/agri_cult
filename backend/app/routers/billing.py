@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.db import get_db
 from app.core.errors import APIError
@@ -47,7 +47,7 @@ def list_invoices(
     current_user: User = Depends(require_role("farmer", "admin")),
     db: Session = Depends(get_db),
 ) -> PaginatedResponse[InvoiceSummaryOut]:
-    stmt = select(Invoice).options(joinedload(Invoice.payments))
+    stmt = select(Invoice).options(selectinload(Invoice.payments))
     count_stmt = select(func.count()).select_from(Invoice)
 
     if current_user.role == "farmer":
@@ -62,7 +62,7 @@ def list_invoices(
         count_stmt = count_stmt.where(Invoice.status == invoice_status)
 
     total = db.scalar(count_stmt) or 0
-    rows = db.scalars(stmt.order_by(Invoice.id.desc()).limit(limit).offset(offset)).unique().all()
+    rows = db.scalars(stmt.order_by(Invoice.id.desc()).limit(limit).offset(offset)).all()
     return PaginatedResponse(
         items=[_to_invoice_summary(row) for row in rows],
         total=total,
