@@ -10,6 +10,7 @@ from app.schemas.allocation import (
     AllocationAlternativeOut,
     AllocationConfirmRequest,
     AllocationConfirmResponse,
+    AllocationExplainResponse,
     AllocationRejectionOut,
     AllocationReleaseResponse,
     AllocationSuggestionOut,
@@ -23,6 +24,7 @@ from app.schemas.allocation import (
 from app.services.allocation_engine import AllocationResult
 from app.services.allocation_service import (
     confirm_allocation,
+    explain_allocation,
     list_schedule_entries,
     release_allocation,
     suggest_batch,
@@ -174,3 +176,26 @@ def get_schedule_endpoint(
         for alloc in rows
     ]
     return ScheduleResponse(items=items, total=len(items))
+
+
+@router.get("/allocation/explain/{booking_id}", response_model=AllocationExplainResponse)
+def explain_allocation_endpoint(
+    booking_id: int,
+    _admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+) -> AllocationExplainResponse:
+    booking, allocation, result = explain_allocation(db, booking_id)
+    return AllocationExplainResponse(
+        booking_id=booking.id,
+        booking_status=booking.status,
+        allocation_id=allocation.id if allocation is not None else None,
+        stored_reason=allocation.reason if allocation is not None else None,
+        rejected=[
+            AllocationRejectionOut(
+                machine_id=rej.machine_id,
+                machine_name=rej.machine_name,
+                reason=rej.reason,
+            )
+            for rej in result.rejected
+        ],
+    )

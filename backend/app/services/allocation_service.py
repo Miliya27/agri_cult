@@ -520,3 +520,61 @@ def list_schedule_entries(
             .order_by(Allocation.slot)
         ).all()
     )
+
+
+def explain_allocation(
+    db: Session,
+    booking_id: int,
+    now: datetime | None = None,
+) -> tuple[Booking, Allocation | None, AllocationResult]:
+    booking = db.scalar(
+        select(Booking)
+        .options(
+            joinedload(Booking.field),
+            joinedload(Booking.machine_type),
+            joinedload(Booking.allocations),
+        )
+        .where(Booking.id == booking_id)
+    )
+    if booking is None:
+        raise APIError(404, "Booking not found", "BOOKING_NOT_FOUND")
+
+    active_alloc = next(
+        (a for a in booking.allocations if a.status == "active"),
+        booking.allocations[-1] if booking.allocations else None,
+    )
+
+    current_time = now or booking.requested_start
+    travel_fn = build_travel_fn(db)
+    served_counts = _load_served_counts(db)
+    open_maint = _load_open_maintenance_kinds(db)
+    busy_machine, busy_operator = _load_busy_intervals(db)
+
+    # Exclude this booking's own active slot when computing why other machines were rejected.
+    if active_alloc is not None and active_alloc.status == "active" and active_alloc.slot:
+        own_start, own_end = active_alloc.slot.lower, active_alloc.slot.upper
+        busy_machine[active_alloc.machine_id] = [
+            b
+            for b in busy_machine.get(active_alloc.machine_id, [])
+            if not (b.start == own_start and b.end == own_end)
+        ]
+        if active_alloc.operator_id is not None:
+            busy_operator[active_alloc.operator_id] = [
+                b
+                for b in busy_operator.get(active_alloc.operator_id, [])
+                if not (b.start == own_start and b.end == own_end)
+            ]
+
+    machine_infos, operator_infos = _load_machines_and_operators(
+        db, booking.machine_type, open_maint
+    )
+    result = find_allocation(
+        booking=_to_booking_request(booking, served_counts),
+        machines=machine_infos,
+        operators=operator_infos,
+        busy_machine=busy_machine,
+        busy_operator=busy_operator,
+        travel_fn=travel_fn,
+        now=current_time,
+    )
+    return booking, active_alloc, result
