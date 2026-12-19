@@ -91,6 +91,15 @@ def generate_invoice_for_confirmed_job(db: Session, job: Job, actor: User) -> No
     generate_invoice(db, job, actor)
 
 
+def _assert_active_allocation(job: Job) -> None:
+    if job.allocation.status != "active":
+        raise APIError(
+            409,
+            "Cannot modify a job whose allocation has been released",
+            "ALLOCATION_NOT_ACTIVE",
+        )
+
+
 def start_job(
     db: Session,
     job: Job,
@@ -98,6 +107,7 @@ def start_job(
     start_meter: Decimal,
     actor: User,
 ) -> Job:
+    _assert_active_allocation(job)
     if job.status != "assigned":
         raise APIError(
             409,
@@ -126,6 +136,7 @@ def complete_job(
     photo_bytes: bytes,
     actor: User,
 ) -> Job:
+    _assert_active_allocation(job)
     if job.status != "in_progress":
         raise APIError(
             409,
@@ -201,6 +212,7 @@ def add_fuel_log(
     litres: Decimal,
     cost: Decimal | None,
 ) -> FuelLog:
+    _assert_active_allocation(job)
     fuel_log = FuelLog(
         machine_id=job.allocation.machine_id,
         job_id=job.id,

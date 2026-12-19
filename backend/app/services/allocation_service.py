@@ -360,6 +360,42 @@ def confirm_allocation(
     buffered_start = slot_start - timedelta(minutes=travel_buffer)
     slot_range = TimestamptzRange(buffered_start, slot_end, "[)")
 
+    existing_job = db.scalar(
+        select(Job)
+        .options(
+            joinedload(Job.allocation),
+            joinedload(Job.photos),
+            joinedload(Job.fuel_logs),
+        )
+        .where(Job.booking_id == booking.id)
+    )
+    if existing_job is not None:
+        if existing_job.status != "assigned":
+            raise APIError(
+                409,
+                f"Cannot reallocate booking with job in '{existing_job.status}' status",
+                "JOB_ALREADY_EXECUTED",
+            )
+        if (
+            existing_job.started_at is not None
+            or existing_job.completed_at is not None
+            or existing_job.start_meter is not None
+            or existing_job.end_meter is not None
+            or existing_job.photos
+            or existing_job.fuel_logs
+        ):
+            raise APIError(
+                409,
+                "Cannot reallocate booking with existing job execution evidence",
+                "JOB_ALREADY_EXECUTED",
+            )
+        if existing_job.allocation.status == "active":
+            raise APIError(
+                409,
+                "Booking already has an active allocation",
+                "ALLOCATION_ALREADY_ACTIVE",
+            )
+
     try:
         transition_booking(db, booking, "allocated", actor)
         allocation = Allocation(
@@ -375,30 +411,50 @@ def confirm_allocation(
         db.add(allocation)
         db.flush()
 
-        job = Job(
-            booking_id=booking.id,
-            allocation_id=allocation.id,
-            status="assigned",
-        )
-        db.add(job)
+        if existing_job is not None:
+            existing_job.allocation_id = allocation.id
+            existing_job.status = "assigned"
+            job = existing_job
+        else:
+            job = Job(
+                booking_id=booking.id,
+                allocation_id=allocation.id,
+                status="assigned",
+            )
+            db.add(job)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        reloaded_booking = db.scalar(
-            select(Booking)
-            .options(joinedload(Booking.field), joinedload(Booking.machine_type))
-            .where(Booking.id == booking_id)
+        orig_msg = str(exc.orig)
+        is_slot_conflict = any(
+            name in orig_msg
+            for name in (
+                "no_machine_overlap",
+                "no_operator_overlap",
+                "uq_allocations_active_booking",
+            )
         )
-        alternatives = (
-            _compute_fresh_alternatives(db, reloaded_booking, datetime.now(timezone.utc))
-            if reloaded_booking is not None
-            else []
-        )
+        if is_slot_conflict:
+            reloaded_booking = db.scalar(
+                select(Booking)
+                .options(joinedload(Booking.field), joinedload(Booking.machine_type))
+                .where(Booking.id == booking_id)
+            )
+            alternatives = (
+                _compute_fresh_alternatives(db, reloaded_booking, datetime.now(timezone.utc))
+                if reloaded_booking is not None
+                else []
+            )
+            raise APIError(
+                409,
+                "Slot conflicts with an existing active allocation",
+                "SLOT_CONFLICT",
+                extra={"alternatives": alternatives},
+            ) from exc
         raise APIError(
             409,
-            "Slot conflicts with an existing active allocation",
-            "SLOT_CONFLICT",
-            extra={"alternatives": alternatives},
+            "Database integrity conflict while confirming allocation",
+            "INTEGRITY_CONFLICT",
         ) from exc
 
     db.refresh(allocation)
