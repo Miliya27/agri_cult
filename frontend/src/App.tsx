@@ -23,6 +23,7 @@ import { Register } from '@/pages/auth/Register'
 import { FarmerBookings } from '@/pages/farmer/Bookings'
 import { FarmerDashboard } from '@/pages/farmer/Dashboard'
 import { FarmerDues } from '@/pages/farmer/Dues'
+import { FarmerEquipment } from '@/pages/farmer/Equipment'
 import { FarmerFields } from '@/pages/farmer/Fields'
 import { FarmerNewBooking } from '@/pages/farmer/NewBooking'
 import { FarmerProfile } from '@/pages/farmer/Profile'
@@ -42,6 +43,7 @@ export function App() {
               <Route path="/farmer" element={<FarmerLayout />}>
                 <Route index element={<FarmerDashboard />} />
                 <Route path="fields" element={<FarmerFields />} />
+                <Route path="equipment" element={<FarmerEquipment />} />
                 <Route path="book" element={<FarmerNewBooking />} />
                 <Route path="bookings" element={<FarmerBookings />} />
                 <Route path="dues" element={<FarmerDues />} />

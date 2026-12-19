@@ -1,4 +1,4 @@
-import type { DecimalString, IsoTimestamp } from '@/types/api'
+import type { BillingUnit, DecimalString, IsoTimestamp } from '@/types/api'
 
 const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -58,6 +58,52 @@ export function sumDecimalStrings(values: DecimalString[]): DecimalString {
     return sum + (Number.isFinite(parsed) ? Math.round(parsed * 100) : 0)
   }, 0)
   return (totalPaise / 100).toFixed(2)
+}
+
+/** Multiplies a decimal money rate by a quantity using integer paise. */
+export function multiplyRateByQuantity(
+  rate: DecimalString,
+  quantity: DecimalString,
+): DecimalString {
+  const parsedRate = Number(rate)
+  const parsedQuantity = Number(quantity)
+  if (!Number.isFinite(parsedRate) || !Number.isFinite(parsedQuantity) || parsedQuantity < 0) {
+    return '0.00'
+  }
+  const paise = Math.round(parsedRate * 100 * parsedQuantity)
+  return (paise / 100).toFixed(2)
+}
+
+export function formatUnitShort(unit: BillingUnit): string {
+  if (unit === 'hour') return 'hr'
+  if (unit === 'acre') return 'acre'
+  return 'day'
+}
+
+export function formatUnitPlural(unit: BillingUnit): string {
+  if (unit === 'hour') return 'hours'
+  if (unit === 'acre') return 'acres'
+  return 'days'
+}
+
+export function formatRateWithUnit(rate: DecimalString, unit: BillingUnit): string {
+  const parsed = Number(rate)
+  const formatted = Number.isFinite(parsed)
+    ? new Intl.NumberFormat('en-IN', {
+        maximumFractionDigits: parsed % 1 === 0 ? 0 : 2,
+      }).format(parsed)
+    : rate
+  return `Rs ${formatted} / ${formatUnitShort(unit)}`
+}
+
+export function formatDeposit(deposit: DecimalString): string {
+  const parsed = Number(deposit)
+  const formatted = Number.isFinite(parsed)
+    ? new Intl.NumberFormat('en-IN', {
+        maximumFractionDigits: parsed % 1 === 0 ? 0 : 2,
+      }).format(parsed)
+    : deposit
+  return `Rs ${formatted} deposit`
 }
 
 export function formatDate(iso: IsoTimestamp): string {

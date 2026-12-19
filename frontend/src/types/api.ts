@@ -272,6 +272,15 @@ export interface CreateBookingResponse {
   machine_type: string
 }
 
+export interface BookingAllocationSummary {
+  machine_id?: number
+  machine_name: string
+  operator_id?: number | null
+  operator_name: string | null
+  slot_start?: IsoTimestamp
+  slot_end?: IsoTimestamp
+}
+
 export interface Booking {
   id: number
   farmer_id: number
@@ -290,6 +299,7 @@ export interface Booking {
   status: BookingStatus
   notes: string | null
   rejection_reason?: string | null
+  allocation?: BookingAllocationSummary | null
   created_at: IsoTimestamp
   updated_at: IsoTimestamp
 }

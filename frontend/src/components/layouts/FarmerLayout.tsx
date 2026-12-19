@@ -29,8 +29,20 @@ const FARMER_NAV: NavItem[] = [
   { to: '/farmer/dues', label: STRINGS.nav.farmer.dues, icon: Receipt },
 ]
 
+const FARMER_DESKTOP_EXTRA_NAV: NavItem = {
+  to: '/farmer/equipment',
+  label: STRINGS.nav.farmer.equipment,
+  icon: MapPin,
+}
+
 export function FarmerLayout() {
   const { user, logout } = useAuth()
+  const desktopNav = [
+    FARMER_NAV[0],
+    FARMER_NAV[1],
+    FARMER_DESKTOP_EXTRA_NAV,
+    ...FARMER_NAV.slice(2),
+  ]
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -46,7 +58,7 @@ export function FarmerLayout() {
             </NavLink>
 
             <nav aria-label={STRINGS.common.mainNav} className="hidden items-center gap-1 md:flex">
-              {FARMER_NAV.map((item) => (
+              {desktopNav.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
