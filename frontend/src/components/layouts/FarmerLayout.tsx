@@ -5,6 +5,7 @@ import {
   LogOut,
   MapPin,
   Receipt,
+  User,
   type LucideIcon,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
@@ -65,12 +66,24 @@ export function FarmerLayout() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
-            {user && (
-              <span className="hidden text-sm text-muted-foreground sm:inline">
-                {user.name}
+          <div className="flex items-center gap-2">
+            <NavLink
+              to="/farmer/profile"
+              aria-label={STRINGS.nav.farmer.profile}
+              className={({ isActive }) =>
+                cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors',
+                  isActive
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )
+              }
+            >
+              <User className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">
+                {user?.name ?? STRINGS.nav.farmer.profile}
               </span>
-            )}
+            </NavLink>
             <Button
               type="button"
               variant="outline"

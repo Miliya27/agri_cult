@@ -1,6 +1,6 @@
-import { apiClient } from '@/api/client'
+import { apiClient, TOKEN_STORAGE_KEY } from '@/api/client'
 import { createMockApiError, paginate, withMock } from '@/api/mock'
-import { mockFields } from '@/api/mock/fixtures'
+import { mockAuthUsers, mockFields } from '@/api/mock/fixtures'
 import type {
   CreateFieldRequest,
   Field,
@@ -40,9 +40,13 @@ export async function getField(id: number): Promise<Field> {
 export async function createField(payload: CreateFieldRequest): Promise<Field> {
   return withMock(
     () => {
+      const token = localStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+      const currentUser = Object.values(mockAuthUsers).find(
+        (user) => token === `mock-token-${user.role}-${user.id}`,
+      )
       const created: Field = {
         id: Math.max(0, ...mockFields.map((item) => item.id)) + 1,
-        farmer_id: 1,
+        farmer_id: currentUser?.farmer_id ?? 1,
         village_id: payload.village_id,
         name: payload.name,
         area_acres: payload.area_acres,

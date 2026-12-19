@@ -25,6 +25,7 @@ import { FarmerDashboard } from '@/pages/farmer/Dashboard'
 import { FarmerDues } from '@/pages/farmer/Dues'
 import { FarmerFields } from '@/pages/farmer/Fields'
 import { FarmerNewBooking } from '@/pages/farmer/NewBooking'
+import { FarmerProfile } from '@/pages/farmer/Profile'
 import { OperatorJobs } from '@/pages/operator/Jobs'
 
 export function App() {
@@ -44,6 +45,7 @@ export function App() {
                 <Route path="book" element={<FarmerNewBooking />} />
                 <Route path="bookings" element={<FarmerBookings />} />
                 <Route path="dues" element={<FarmerDues />} />
+                <Route path="profile" element={<FarmerProfile />} />
               </Route>
             </Route>
 
