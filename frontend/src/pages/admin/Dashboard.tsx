@@ -712,7 +712,7 @@ export function AdminDashboard() {
                     </TableCell>
                     <TableCell className="text-right">
                       <Button asChild variant="outline" size="sm" className="h-8">
-                        <Link to={`/admin/allocation?bookingId=${booking.id}`}>
+                        <Link to={`/admin/allocation?booking=${booking.id}`}>
                           {STRINGS.pages.admin.allocateAction}
                         </Link>
                       </Button>
