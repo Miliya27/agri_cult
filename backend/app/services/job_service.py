@@ -86,8 +86,9 @@ def upload_job_photo(
 
 
 def generate_invoice_for_confirmed_job(db: Session, job: Job, actor: User) -> None:
-    """Billing hook placeholder filled in BE8."""
-    return None
+    from app.services.billing_service import generate_invoice
+
+    generate_invoice(db, job, actor)
 
 
 def start_job(
