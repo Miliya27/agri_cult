@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { listVillages } from '@/api/auth'
+import { listBookings } from '@/api/bookings'
 import { isNetworkError } from '@/api/client'
 import { listJobs } from '@/api/jobs'
 import { EmptyState } from '@/components/EmptyState'
@@ -24,7 +26,31 @@ import {
   isToday,
 } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
-import type { Job } from '@/types/api'
+import type { Booking, Job, Village } from '@/types/api'
+
+function enrichOperatorJobs(
+  jobs: Job[],
+  bookings: Booking[],
+  villages: Village[],
+): Job[] {
+  const bookingMap = new Map(bookings.map((booking) => [booking.id, booking]))
+  const villageMap = new Map(villages.map((village) => [village.id, village]))
+
+  return jobs.map((job) => {
+    const booking = bookingMap.get(job.booking_id)
+    const village =
+      booking?.village_id !== undefined ? villageMap.get(booking.village_id) : undefined
+    return {
+      ...job,
+      machine_name: job.machine_name ?? booking?.machine_type,
+      village_name: job.village_name ?? booking?.village_name ?? village?.name,
+      field_latitude: job.field_latitude ?? village?.latitude ?? null,
+      field_longitude: job.field_longitude ?? village?.longitude ?? null,
+      scheduled_start: job.scheduled_start ?? booking?.requested_start ?? null,
+      field_area_acres: job.field_area_acres ?? booking?.estimated_quantity ?? null,
+    }
+  })
+}
 
 const STATUS_PRIORITY: Record<Job['status'], number> = {
   in_progress: 0,
@@ -154,8 +180,12 @@ export function OperatorJobs() {
     setLoading(true)
     setError(null)
     try {
-      const response = await listJobs({ limit: 100 })
-      setJobs(response.items)
+      const [jobsRes, bookingsRes, villagesRes] = await Promise.all([
+        listJobs({ limit: 100 }),
+        listBookings({ limit: 100 }).catch(() => ({ items: [], total: 0 })),
+        listVillages().catch(() => ({ items: [], total: 0 })),
+      ])
+      setJobs(enrichOperatorJobs(jobsRes.items, bookingsRes.items, villagesRes.items))
     } catch (err) {
       setError(err)
     } finally {
@@ -165,10 +195,14 @@ export function OperatorJobs() {
 
   useEffect(() => {
     let cancelled = false
-    listJobs({ limit: 100 })
-      .then((response) => {
+    Promise.all([
+      listJobs({ limit: 100 }),
+      listBookings({ limit: 100 }).catch(() => ({ items: [], total: 0 })),
+      listVillages().catch(() => ({ items: [], total: 0 })),
+    ])
+      .then(([jobsRes, bookingsRes, villagesRes]) => {
         if (!cancelled) {
-          setJobs(response.items)
+          setJobs(enrichOperatorJobs(jobsRes.items, bookingsRes.items, villagesRes.items))
         }
       })
       .catch((err: unknown) => {

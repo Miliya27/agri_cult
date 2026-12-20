@@ -2,6 +2,7 @@ import { CheckCircle2, Loader2, Receipt } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { listInvoices } from '@/api/billing'
+import { listBookings } from '@/api/bookings'
 import { confirmJob, listJobs } from '@/api/jobs'
 import { listPayments } from '@/api/payments'
 import { EmptyState } from '@/components/EmptyState'
@@ -17,17 +18,17 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { useAuth } from '@/context/AuthContext'
-import { formatDate, formatInr, sumDecimalStrings } from '@/lib/format'
+import { formatDateTime, formatInr, sumDecimalStrings } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
-import type { Invoice, Job, Payment } from '@/types/api'
+import type { Booking, Invoice, Job, Payment } from '@/types/api'
 
 export function FarmerDues() {
   const { user } = useAuth()
-  const farmerId = user?.farmer_id ?? undefined
 
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
+  const [bookings, setBookings] = useState<Booking[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [confirmingJobId, setConfirmingJobId] = useState<number | null>(null)
@@ -37,33 +38,37 @@ export function FarmerDues() {
     setLoading(true)
     setError(null)
     try {
-      const [invoicesRes, paymentsRes, jobsRes] = await Promise.all([
-        listInvoices({ farmer_id: farmerId, limit: 100 }),
-        listPayments({ farmer_id: farmerId, limit: 100 }),
+      const [invoicesRes, paymentsRes, jobsRes, bookingsRes] = await Promise.all([
+        listInvoices({ limit: 100 }),
+        listPayments({ limit: 100 }),
         listJobs({ status: 'completed', limit: 50 }),
+        listBookings({ limit: 100 }).catch(() => ({ items: [], total: 0 })),
       ])
       setInvoices(invoicesRes.items)
       setPayments(paymentsRes.items)
       setJobs(jobsRes.items)
+      setBookings(bookingsRes.items)
     } catch (err) {
       setError(err)
     } finally {
       setLoading(false)
     }
-  }, [farmerId])
+  }, [])
 
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      listInvoices({ farmer_id: farmerId, limit: 100 }),
-      listPayments({ farmer_id: farmerId, limit: 100 }),
+      listInvoices({ limit: 100 }),
+      listPayments({ limit: 100 }),
       listJobs({ status: 'completed', limit: 50 }),
+      listBookings({ limit: 100 }).catch(() => ({ items: [], total: 0 })),
     ])
-      .then(([invoicesRes, paymentsRes, jobsRes]) => {
+      .then(([invoicesRes, paymentsRes, jobsRes, bookingsRes]) => {
         if (!cancelled) {
           setInvoices(invoicesRes.items)
           setPayments(paymentsRes.items)
           setJobs(jobsRes.items)
+          setBookings(bookingsRes.items)
         }
       })
       .catch((err: unknown) => {
@@ -75,7 +80,12 @@ export function FarmerDues() {
     return () => {
       cancelled = true
     }
-  }, [farmerId])
+  }, [])
+
+  const bookingTypes = useMemo(
+    () => new Map(bookings.map((booking) => [booking.id, booking.machine_type])),
+    [bookings],
+  )
 
   const outstandingBalance = useMemo(
     () =>
@@ -219,11 +229,18 @@ export function FarmerDues() {
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <p className="font-semibold text-foreground">
-                            #{invoice.id} · {invoice.machine_type_name ?? 'Invoice'}
+                            #{invoice.id} ·{' '}
+                            {invoice.machine_type_name ??
+                              (invoice.booking_id
+                                ? (bookingTypes.get(invoice.booking_id) ??
+                                  `Booking #${invoice.booking_id}`)
+                                : invoice.tool_rental_id
+                                  ? `Tool rental #${invoice.tool_rental_id}`
+                                  : 'Invoice')}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {formatDate(invoice.issued_at)} · {invoice.quantity} {invoice.unit} ×{' '}
-                            {formatInr(invoice.rate)}
+                            {formatDateTime(invoice.issued_at)} · {invoice.quantity}{' '}
+                            {invoice.unit} × {formatInr(invoice.rate)}
                           </p>
                         </div>
                         <StatusBadge status={invoice.status} />
@@ -292,7 +309,7 @@ export function FarmerDues() {
                           {payment.reference ? ` · ${payment.reference}` : ''}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          Invoice #{payment.invoice_id} · {formatDate(payment.paid_at)}
+                          Invoice #{payment.invoice_id} · {formatDateTime(payment.paid_at)}
                         </p>
                       </div>
                       <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">

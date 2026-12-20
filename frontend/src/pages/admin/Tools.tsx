@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { toast } from 'sonner'
 import { issueToolRental, listToolRentals, returnToolRental } from '@/api/billing'
 import { listFarmers } from '@/api/farmers'
-import { listMachines } from '@/api/machines'
+import { listMachines, listMachineTypes } from '@/api/machines'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -36,10 +36,15 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { formatDateTime, formatInr } from '@/lib/format'
+import {
+  formatDateTime,
+  formatInr,
+  istDateTimeInputToUtcIso,
+  normalizeNonNegativeMoneyInput,
+} from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import { cn } from '@/lib/utils'
-import type { Farmer, Machine, ToolCondition, ToolRental } from '@/types/api'
+import type { Farmer, Machine, MachineType, ToolCondition, ToolRental } from '@/types/api'
 
 function isOverdue(rental: ToolRental): boolean {
   if (rental.returned_at) return false
@@ -71,8 +76,13 @@ function IssueToolBody({
       setFormError('Select farmer, tool, and due date.')
       return
     }
-    const parsedDeposit = Number(deposit)
-    if (!Number.isFinite(parsedDeposit) || parsedDeposit < 0) {
+    const utcDue = istDateTimeInputToUtcIso(dueAt)
+    if (!utcDue) {
+      setFormError('Enter a valid due date and time.')
+      return
+    }
+    const normalizedDeposit = normalizeNonNegativeMoneyInput(deposit)
+    if (normalizedDeposit === null) {
       setFormError('Enter a valid deposit amount.')
       return
     }
@@ -83,8 +93,8 @@ function IssueToolBody({
       await issueToolRental({
         farmer_id: Number(farmerId),
         machine_id: Number(machineId),
-        due_at: new Date(dueAt).toISOString(),
-        deposit_paid: parsedDeposit.toFixed(2),
+        due_at: utcDue,
+        deposit_paid: normalizedDeposit,
       })
       await onIssued()
       toast.success(STRINGS.pages.admin.toolsIssuedToast)
@@ -197,8 +207,8 @@ function ReturnToolBody({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const parsedDamage = Number(damageCharge)
-    if (!Number.isFinite(parsedDamage) || parsedDamage < 0) {
+    const normalizedDamage = normalizeNonNegativeMoneyInput(damageCharge)
+    if (normalizedDamage === null) {
       setDamageError('Enter a valid damage charge (0 or higher).')
       return
     }
@@ -208,7 +218,7 @@ function ReturnToolBody({
     try {
       const updated = await returnToolRental(rental.id, {
         condition_on_return: condition,
-        damage_charge: parsedDamage.toFixed(2),
+        damage_charge: normalizedDamage,
       })
       setResult(updated)
       await onReturned()
@@ -245,6 +255,18 @@ function ReturnToolBody({
               {formatInr(result.refund_amount ?? '0.00')}
             </dd>
           </div>
+          {result.extra_owed && result.extra_owed !== '0.00' && (
+            <div className="flex items-center justify-between py-2 font-semibold text-destructive">
+              <dt>Extra owed</dt>
+              <dd className="tabular-nums">{formatInr(result.extra_owed)}</dd>
+            </div>
+          )}
+          {result.invoice_id && (
+            <div className="flex items-center justify-between py-2 text-xs text-muted-foreground">
+              <dt>Invoice generated</dt>
+              <dd className="tabular-nums text-foreground">#{result.invoice_id}</dd>
+            </div>
+          )}
         </dl>
         <DialogFooter>
           <Button type="button" onClick={onClose} className="w-full sm:w-auto">
@@ -320,48 +342,55 @@ export function AdminTools() {
   const [rentals, setRentals] = useState<ToolRental[]>([])
   const [farmers, setFarmers] = useState<Farmer[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
+  const [machineTypes, setMachineTypes] = useState<MachineType[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
-  const [tab, setTab] = useState<'active' | 'returned' | 'all'>('active')
+  const [tab, setTab] = useState<'active' | 'overdue' | 'returned' | 'all'>('active')
   const [issueOpen, setIssueOpen] = useState(false)
   const [returnTarget, setReturnTarget] = useState<ToolRental | null>(null)
 
   const refetchRentals = useCallback(async () => {
-    const response = await listToolRentals({ limit: 100 })
+    const response = await listToolRentals(
+      tab === 'overdue' ? { overdue: true, limit: 100 } : { limit: 100 },
+    )
     setRentals(response.items)
-  }, [])
+  }, [tab])
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const [rentalsRes, farmersRes, machinesRes] = await Promise.all([
-        listToolRentals({ limit: 100 }),
+      const [rentalsRes, farmersRes, machinesRes, typesRes] = await Promise.all([
+        listToolRentals(tab === 'overdue' ? { overdue: true, limit: 100 } : { limit: 100 }),
         listFarmers({ limit: 100 }),
         listMachines({ limit: 100 }),
+        listMachineTypes(),
       ])
       setRentals(rentalsRes.items)
       setFarmers(farmersRes.items)
       setMachines(machinesRes.items)
+      setMachineTypes(typesRes.items)
     } catch (err) {
       setError(err)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [tab])
 
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      listToolRentals({ limit: 100 }),
+      listToolRentals(tab === 'overdue' ? { overdue: true, limit: 100 } : { limit: 100 }),
       listFarmers({ limit: 100 }),
       listMachines({ limit: 100 }),
+      listMachineTypes(),
     ])
-      .then(([rentalsRes, farmersRes, machinesRes]) => {
+      .then(([rentalsRes, farmersRes, machinesRes, typesRes]) => {
         if (!cancelled) {
           setRentals(rentalsRes.items)
           setFarmers(farmersRes.items)
           setMachines(machinesRes.items)
+          setMachineTypes(typesRes.items)
         }
       })
       .catch((err: unknown) => {
@@ -373,12 +402,29 @@ export function AdminTools() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [tab])
+
+  const farmerNames = useMemo(
+    () => new Map(farmers.map((farmer) => [farmer.id, farmer.name])),
+    [farmers],
+  )
+
+  const machineNames = useMemo(
+    () => new Map(machines.map((machine) => [machine.id, machine.name])),
+    [machines],
+  )
 
   const toolMachines = useMemo(() => {
-    const smallTools = machines.filter((machine) => machine.machine_type_code === 'small_tool')
+    const smallToolTypeIds = new Set(
+      machineTypes.filter((t) => t.code === 'small_tool').map((t) => t.id),
+    )
+    const smallTools = machines.filter(
+      (machine) =>
+        machine.machine_type_code === 'small_tool' ||
+        smallToolTypeIds.has(machine.machine_type_id),
+    )
     return smallTools.length > 0 ? smallTools : machines
-  }, [machines])
+  }, [machines, machineTypes])
 
   const filtered = useMemo(() => {
     if (tab === 'active') return rentals.filter((item) => !item.returned_at)
@@ -407,9 +453,13 @@ export function AdminTools() {
         </Button>
       </div>
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as 'active' | 'returned' | 'all')}>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(value as 'active' | 'overdue' | 'returned' | 'all')}
+      >
         <TabsList>
           <TabsTrigger value="active">{STRINGS.pages.admin.toolsTabActive}</TabsTrigger>
+          <TabsTrigger value="overdue">{STRINGS.pages.admin.toolsOverdueBadge}</TabsTrigger>
           <TabsTrigger value="returned">{STRINGS.pages.admin.toolsTabReturned}</TabsTrigger>
           <TabsTrigger value="all">{STRINGS.pages.admin.toolsTabAll}</TabsTrigger>
         </TabsList>
@@ -443,6 +493,7 @@ export function AdminTools() {
                   <TableHead className="text-right">
                     {STRINGS.pages.admin.toolsRefundLabel}
                   </TableHead>
+                  <TableHead className="text-right">Extra owed</TableHead>
                   <TableHead className="text-right">
                     {STRINGS.pages.admin.pendingColAction}
                   </TableHead>
@@ -460,10 +511,14 @@ export function AdminTools() {
                         #{rental.id}
                       </TableCell>
                       <TableCell className="font-medium">
-                        {rental.machine_name ?? `Tool #${rental.machine_id}`}
+                        {rental.machine_name ??
+                          machineNames.get(rental.machine_id) ??
+                          `Tool #${rental.machine_id}`}
                       </TableCell>
                       <TableCell>
-                        {rental.farmer_name ?? `Farmer #${rental.farmer_id}`}
+                        {rental.farmer_name ??
+                          farmerNames.get(rental.farmer_id) ??
+                          `Farmer #${rental.farmer_id}`}
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-2">
@@ -488,6 +543,11 @@ export function AdminTools() {
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {rental.refund_amount !== null ? formatInr(rental.refund_amount) : '—'}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {rental.extra_owed && rental.extra_owed !== '0.00'
+                          ? formatInr(rental.extra_owed)
+                          : '—'}
                       </TableCell>
                       <TableCell className="text-right">
                         {!rental.returned_at ? (
@@ -542,7 +602,7 @@ export function AdminTools() {
             <DialogTitle>{STRINGS.pages.admin.toolsReturnTitle}</DialogTitle>
             <DialogDescription>
               {returnTarget
-                ? `${returnTarget.machine_name ?? `Tool #${returnTarget.machine_id}`} · ${returnTarget.farmer_name ?? ''}`
+                ? `${returnTarget.machine_name ?? machineNames.get(returnTarget.machine_id) ?? `Tool #${returnTarget.machine_id}`} · ${returnTarget.farmer_name ?? farmerNames.get(returnTarget.farmer_id) ?? ''}`
                 : ''}
             </DialogDescription>
           </DialogHeader>

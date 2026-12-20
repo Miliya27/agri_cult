@@ -315,6 +315,7 @@ export const STRINGS = {
       photoLabel: 'Completion photo',
       photoCaptureHint: 'Tap to open camera or choose a photo.',
       photoRemoveAction: 'Retake photo',
+      photoRequiredError: 'Take or choose a completion photo.',
       submitCompleteAction: 'Submit completion',
       submittingCompleteAction: 'Saving...',
       completeSuccessToast: 'Job completed.',
@@ -491,6 +492,9 @@ export const STRINGS = {
       scheduleEmptyMachines: 'No machines available to display on the schedule.',
       scheduleDetailTitle: 'Scheduled slot',
       scheduleBufferPrefix: 'Travel buffer',
+      scheduleReleaseAction: 'Release allocation',
+      scheduleReleasingAction: 'Releasing...',
+      scheduleReleasedToast: 'Allocation released. Booking returned to requested.',
       // Jobs
       jobsSubtitle: 'Inspect meters, hours, acres, photos, fuel logs, and farmer confirmations.',
       jobsDetailTitle: 'Job details',

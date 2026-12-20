@@ -15,11 +15,15 @@ import {
 import {
   getAnalyticsSummary,
   getDuesByVillage,
+  getOperatorPayments,
   getRevenueByMachine,
+  getRevenueTrend,
   getUtilisation,
 } from '@/api/analytics'
-import { listInvoices } from '@/api/billing'
+import { listVillages } from '@/api/auth'
 import { listBookings } from '@/api/bookings'
+import { listFarmers } from '@/api/farmers'
+import { listFields } from '@/api/fields'
 import { ChartCard } from '@/components/admin/ChartCard'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
@@ -36,16 +40,27 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatDate, formatDateTime, formatInr, sumDecimalStrings } from '@/lib/format'
+import {
+  formatDate,
+  formatDateTime,
+  formatInr,
+  getIstTodayDateKey,
+  istDateTimeInputToUtcIso,
+} from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import type {
   AnalyticsDateRangeParams,
   AnalyticsSummary,
   Booking,
   DuesByVillageItem,
-  Invoice,
+  Farmer,
+  Field as FieldRecord,
+  OperatorPaymentItem,
   RevenueByMachineItem,
+  RevenueTrendGroup,
+  RevenueTrendItem,
   UtilisationItem,
+  Village,
 } from '@/types/api'
 
 interface AsyncState<T> {
@@ -54,17 +69,11 @@ interface AsyncState<T> {
   error: unknown
 }
 
-function toDateInputValue(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
 function daysAgoInputValue(days: number): string {
-  const date = new Date()
-  date.setDate(date.getDate() - days)
-  return toDateInputValue(date)
+  const today = getIstTodayDateKey()
+  const date = new Date(`${today}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() - days)
+  return date.toISOString().slice(0, 10)
 }
 
 function formatCompactInr(value: number): string {
@@ -86,14 +95,15 @@ function formatTooltipPercent(value: unknown): string {
 
 function buildDateParams(fromDate: string, toDate: string): AnalyticsDateRangeParams {
   return {
-    ...(fromDate ? { from: `${fromDate}T00:00:00Z` } : {}),
-    ...(toDate ? { to: `${toDate}T23:59:59Z` } : {}),
+    ...(fromDate ? { from: istDateTimeInputToUtcIso(`${fromDate}T00:00`) } : {}),
+    ...(toDate ? { to: istDateTimeInputToUtcIso(`${toDate}T23:59`) } : {}),
   }
 }
 
 export function AdminDashboard() {
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
+  const [trendGroup, setTrendGroup] = useState<RevenueTrendGroup>('day')
 
   const dateParams = useMemo(
     () => buildDateParams(fromDate, toDate),
@@ -120,7 +130,14 @@ export function AdminDashboard() {
     loading: true,
     error: null,
   })
-  const [invoicesState, setInvoicesState] = useState<AsyncState<Invoice[]>>({
+  const [trendState, setTrendState] = useState<AsyncState<RevenueTrendItem[]>>({
+    data: [],
+    loading: true,
+    error: null,
+  })
+  const [operatorPaymentsState, setOperatorPaymentsState] = useState<
+    AsyncState<OperatorPaymentItem[]>
+  >({
     data: [],
     loading: true,
     error: null,
@@ -130,26 +147,29 @@ export function AdminDashboard() {
     loading: true,
     error: null,
   })
+  const [farmers, setFarmers] = useState<Farmer[]>([])
+  const [fields, setFields] = useState<FieldRecord[]>([])
+  const [villages, setVillages] = useState<Village[]>([])
 
   const fetchSummary = useCallback(async () => {
     setSummaryState((prev) => ({ ...prev, loading: true, error: null }))
     try {
-      const data = await getAnalyticsSummary(dateParams)
+      const data = await getAnalyticsSummary()
       setSummaryState({ data, loading: false, error: null })
     } catch (error) {
       setSummaryState({ data: null, loading: false, error })
     }
-  }, [dateParams])
+  }, [])
 
   const fetchRevenue = useCallback(async () => {
     setRevenueState((prev) => ({ ...prev, loading: true, error: null }))
     try {
-      const response = await getRevenueByMachine(dateParams)
+      const response = await getRevenueByMachine()
       setRevenueState({ data: response.items, loading: false, error: null })
     } catch (error) {
       setRevenueState({ data: [], loading: false, error })
     }
-  }, [dateParams])
+  }, [])
 
   const fetchUtilisation = useCallback(async () => {
     setUtilisationState((prev) => ({ ...prev, loading: true, error: null }))
@@ -164,20 +184,30 @@ export function AdminDashboard() {
   const fetchDues = useCallback(async () => {
     setDuesState((prev) => ({ ...prev, loading: true, error: null }))
     try {
-      const response = await getDuesByVillage(dateParams)
+      const response = await getDuesByVillage()
       setDuesState({ data: response.items, loading: false, error: null })
     } catch (error) {
       setDuesState({ data: [], loading: false, error })
     }
-  }, [dateParams])
+  }, [])
 
-  const fetchInvoices = useCallback(async () => {
-    setInvoicesState((prev) => ({ ...prev, loading: true, error: null }))
+  const fetchTrend = useCallback(async () => {
+    setTrendState((prev) => ({ ...prev, loading: true, error: null }))
     try {
-      const response = await listInvoices({ limit: 100 })
-      setInvoicesState({ data: response.items, loading: false, error: null })
+      const response = await getRevenueTrend(trendGroup)
+      setTrendState({ data: response.items, loading: false, error: null })
     } catch (error) {
-      setInvoicesState({ data: [], loading: false, error })
+      setTrendState({ data: [], loading: false, error })
+    }
+  }, [trendGroup])
+
+  const fetchOperatorPayments = useCallback(async () => {
+    setOperatorPaymentsState((prev) => ({ ...prev, loading: true, error: null }))
+    try {
+      const response = await getOperatorPayments()
+      setOperatorPaymentsState({ data: response.items, loading: false, error: null })
+    } catch (error) {
+      setOperatorPaymentsState({ data: [], loading: false, error })
     }
   }, [])
 
@@ -194,36 +224,12 @@ export function AdminDashboard() {
   useEffect(() => {
     let cancelled = false
 
-    getAnalyticsSummary(dateParams)
-      .then((data) => {
-        if (!cancelled) setSummaryState({ data, loading: false, error: null })
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setSummaryState({ data: null, loading: false, error })
-      })
-
-    getRevenueByMachine(dateParams)
-      .then((res) => {
-        if (!cancelled) setRevenueState({ data: res.items, loading: false, error: null })
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setRevenueState({ data: [], loading: false, error })
-      })
-
     getUtilisation(dateParams)
       .then((res) => {
         if (!cancelled) setUtilisationState({ data: res.items, loading: false, error: null })
       })
       .catch((error: unknown) => {
         if (!cancelled) setUtilisationState({ data: [], loading: false, error })
-      })
-
-    getDuesByVillage(dateParams)
-      .then((res) => {
-        if (!cancelled) setDuesState({ data: res.items, loading: false, error: null })
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setDuesState({ data: [], loading: false, error })
       })
 
     return () => {
@@ -234,12 +240,54 @@ export function AdminDashboard() {
   useEffect(() => {
     let cancelled = false
 
-    listInvoices({ limit: 100 })
+    getRevenueTrend(trendGroup)
       .then((res) => {
-        if (!cancelled) setInvoicesState({ data: res.items, loading: false, error: null })
+        if (!cancelled) setTrendState({ data: res.items, loading: false, error: null })
       })
       .catch((error: unknown) => {
-        if (!cancelled) setInvoicesState({ data: [], loading: false, error })
+        if (!cancelled) setTrendState({ data: [], loading: false, error })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [trendGroup])
+
+  useEffect(() => {
+    let cancelled = false
+
+    getAnalyticsSummary()
+      .then((data) => {
+        if (!cancelled) setSummaryState({ data, loading: false, error: null })
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setSummaryState({ data: null, loading: false, error })
+      })
+
+    getRevenueByMachine()
+      .then((res) => {
+        if (!cancelled) setRevenueState({ data: res.items, loading: false, error: null })
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setRevenueState({ data: [], loading: false, error })
+      })
+
+    getDuesByVillage()
+      .then((res) => {
+        if (!cancelled) setDuesState({ data: res.items, loading: false, error: null })
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setDuesState({ data: [], loading: false, error })
+      })
+
+    getOperatorPayments()
+      .then((res) => {
+        if (!cancelled) {
+          setOperatorPaymentsState({ data: res.items, loading: false, error: null })
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setOperatorPaymentsState({ data: [], loading: false, error })
       })
 
     listBookings({ status: 'requested', limit: 20 })
@@ -250,11 +298,37 @@ export function AdminDashboard() {
         if (!cancelled) setPendingState({ data: [], loading: false, error })
       })
 
+    Promise.all([
+      listFarmers({ limit: 100 }).catch(() => ({ items: [], total: 0 })),
+      listFields({ limit: 100 }).catch(() => ({ items: [], total: 0 })),
+      listVillages().catch(() => ({ items: [], total: 0 })),
+    ]).then(([farmersRes, fieldsRes, villagesRes]) => {
+      if (!cancelled) {
+        setFarmers(farmersRes.items)
+        setFields(fieldsRes.items)
+        setVillages(villagesRes.items)
+      }
+    })
+
     return () => {
       cancelled = true
     }
   }, [])
 
+  const farmerNames = useMemo(
+    () => new Map(farmers.map((farmer) => [farmer.id, farmer.name])),
+    [farmers],
+  )
+  const fieldNames = useMemo(
+    () => new Map(fields.map((field) => [field.id, field.name])),
+    [fields],
+  )
+  const villageNames = useMemo(
+    () => new Map(villages.map((village) => [village.id, village.name])),
+    [villages],
+  )
+
+  // Recharts requires numeric values; exact Decimal strings are used for all KPI/table displays.
   const revenueChartData = useMemo(
     () =>
       revenueState.data.map((item) => ({
@@ -278,31 +352,20 @@ export function AdminDashboard() {
       [...duesState.data]
         .map((item) => ({
           name: item.village_name,
-          dues: Number(item.outstanding_total),
+          dues: Number(item.outstanding),
         }))
         .sort((a, b) => b.dues - a.dues),
     [duesState.data],
   )
 
-  // Group invoices by UTC day within the selected date range (no dedicated trend endpoint in contract).
-  const trendChartData = useMemo(() => {
-    const grouped = new Map<string, string[]>()
-    for (const invoice of invoicesState.data) {
-      const dayKey = invoice.issued_at.slice(0, 10)
-      if (fromDate && dayKey < fromDate) continue
-      if (toDate && dayKey > toDate) continue
-      const existing = grouped.get(dayKey) ?? []
-      existing.push(invoice.total)
-      grouped.set(dayKey, existing)
-    }
-
-    return [...grouped.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([day, totals]) => ({
-        date: formatDate(`${day}T00:00:00Z`),
-        revenue: Number(sumDecimalStrings(totals)),
-      }))
-  }, [invoicesState.data, fromDate, toDate])
+  const trendChartData = useMemo(
+    () =>
+      trendState.data.map((item) => ({
+        date: formatDate(item.period),
+        revenue: Number(item.revenue),
+      })),
+    [trendState.data],
+  )
 
   const applyPreset = (days: number | null) => {
     if (days === null) {
@@ -311,7 +374,7 @@ export function AdminDashboard() {
       return
     }
     setFromDate(daysAgoInputValue(days))
-    setToDate(toDateInputValue(new Date()))
+    setToDate(getIstTodayDateKey())
   }
 
   return (
@@ -545,15 +608,35 @@ export function AdminDashboard() {
 
         <ChartCard
           id="chart-revenue-trend"
-          title={STRINGS.pages.admin.chartRevenueTrendTitle}
-          description={STRINGS.pages.admin.chartRevenueTrendDescription}
-          loading={invoicesState.loading}
-          error={invoicesState.error}
+          title={`${STRINGS.pages.admin.chartRevenueTrendTitle} (${trendGroup === 'day' ? 'Daily' : 'Weekly'})`}
+          description="Payments received over time (grouped in UTC)."
+          loading={trendState.loading}
+          error={trendState.error}
           isEmpty={trendChartData.length === 0}
           emptyTitle={STRINGS.pages.admin.chartRevenueTrendEmpty}
-          onRetry={() => void fetchInvoices()}
+          onRetry={() => void fetchTrend()}
         >
-          <ResponsiveContainer width="100%" height="100%">
+          <div className="mb-2 flex justify-end gap-1">
+            <Button
+              type="button"
+              variant={trendGroup === 'day' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setTrendGroup('day')}
+              className="h-7 px-2.5 text-xs"
+            >
+              Day
+            </Button>
+            <Button
+              type="button"
+              variant={trendGroup === 'week' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setTrendGroup('week')}
+              className="h-7 px-2.5 text-xs"
+            >
+              Week
+            </Button>
+          </div>
+          <ResponsiveContainer width="100%" height="88%">
             <LineChart
               data={trendChartData}
               margin={{ top: 8, right: 16, left: 4, bottom: 8 }}
@@ -643,6 +726,54 @@ export function AdminDashboard() {
         </ChartCard>
       </div>
 
+      {/* Operator payments summary */}
+      <Card role="region" aria-labelledby="operator-payments-heading">
+        <CardHeader className="pb-3">
+          <CardTitle id="operator-payments-heading" className="text-base font-semibold">
+            Operator payments
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {operatorPaymentsState.loading ? (
+            <LoadingSpinner className="py-8" />
+          ) : operatorPaymentsState.error ? (
+            <ErrorMessage
+              error={operatorPaymentsState.error}
+              onRetry={() => void fetchOperatorPayments()}
+            />
+          ) : operatorPaymentsState.data.length === 0 ? (
+            <EmptyState title="No operator payment data yet." className="py-6" />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Operator</TableHead>
+                  <TableHead className="text-right">Jobs</TableHead>
+                  <TableHead className="text-right">Hours</TableHead>
+                  <TableHead className="text-right">Daily wage</TableHead>
+                  <TableHead className="text-right">Estimated pay</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {operatorPaymentsState.data.map((row) => (
+                  <TableRow key={row.operator_id}>
+                    <TableCell className="font-medium">{row.operator_name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.jobs}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.hours}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatInr(row.daily_wage)}
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {formatInr(row.estimated_pay)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Pending bookings table */}
       <Card role="region" aria-labelledby="pending-bookings-heading">
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
@@ -694,12 +825,21 @@ export function AdminDashboard() {
                       #{booking.id}
                     </TableCell>
                     <TableCell className="font-medium">
-                      {booking.farmer_name ?? `Farmer #${booking.farmer_id}`}
+                      {booking.farmer_name ??
+                        farmerNames.get(booking.farmer_id) ??
+                        `Farmer #${booking.farmer_id}`}
                     </TableCell>
                     <TableCell>{booking.machine_type}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {[booking.field_name, booking.village_name].filter(Boolean).join(' · ') ||
-                        `Field #${booking.field_id}`}
+                      {[
+                        booking.field_name ?? fieldNames.get(booking.field_id),
+                        booking.village_name ??
+                          (booking.village_id !== undefined
+                            ? villageNames.get(booking.village_id)
+                            : undefined),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || `Field #${booking.field_id}`}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {formatDateTime(booking.requested_start)}
