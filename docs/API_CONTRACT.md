@@ -563,26 +563,125 @@ Required query params: `from` and `to` (ISO-8601 UTC). **`machine_id` and `opera
 - `GET /api/v1/notifications` (any authenticated role; returns own notifications; `?unread_only=true|false`, `?limit=20&offset=0`).
 - `PATCH /api/v1/notifications/{notification_id}/read` (any authenticated role; own only; `404 NOTIFICATION_NOT_FOUND`, `403 FORBIDDEN`).
 
-### Analytics (`routers/analytics.py`, all admin-only, money as Decimal strings)
+### Analytics (`routers/analytics.py`, all admin-only, money/hours/percentages serialized as Decimal strings)
 
-- `GET /api/v1/analytics/summary`:
-  ```json
-  {
-    "revenue_total": "184500.00",
-    "billed_total": "225700.00",
-    "outstanding_total": "41200.00",
-    "jobs_completed": 38,
-    "bookings_pending": 6,
-    "running_cost_total": "22400.00",
-    "cash_total": "90000.00",
-    "upi_total": "94500.00"
-  }
-  ```
-- `GET /api/v1/analytics/revenue-by-machine` -> `{ "items": [{ "machine_id", "machine_name", "revenue", "jobs", "hours" }] }`
-- `GET /api/v1/analytics/utilisation?from=&to=` -> `{ "items": [{ "machine_id", "machine_name", "booked_hours", "available_hours", "utilisation_percent" }] }` (defaults to last 30 days; `400 INVALID_DATE_RANGE` if `to <= from`)
-- `GET /api/v1/analytics/dues-by-village` -> `{ "items": [{ "village_id", "village_name", "outstanding", "farmers_count" }] }`
-- `GET /api/v1/analytics/revenue-trend?group=day|week` -> `{ "group": "day", "items": [{ "period", "revenue" }] }`
-- `GET /api/v1/analytics/operator-payments` -> `{ "items": [{ "operator_id", "operator_name", "jobs", "hours", "daily_wage", "estimated_pay" }] }`
+**Date filtering rules:**
+- **Only** `GET /api/v1/analytics/utilisation` accepts `from` and `to` (both optional ISO-8601 UTC datetimes; default `to = now(UTC)`, `from = to - 30 days`; `400 INVALID_DATE_RANGE` when `to <= from`).
+- `GET /api/v1/analytics/revenue-trend` accepts `group=day|week` (default `"day"`, `422 VALIDATION_ERROR` otherwise), **not** `from`/`to`.
+- All other analytics endpoints (`/summary`, `/revenue-by-machine`, `/dues-by-village`, `/operator-payments`) accept **no query parameters** (`from`/`to` date filters are unsupported) and return all-time aggregates.
+
+#### `GET /api/v1/analytics/summary`
+
+```json
+{
+  "revenue_total": "184500.00",
+  "billed_total": "225700.00",
+  "outstanding_total": "41200.00",
+  "jobs_completed": 38,
+  "bookings_pending": 6,
+  "running_cost_total": "22400.00",
+  "cash_total": "90000.00",
+  "upi_total": "94500.00"
+}
+```
+
+- `revenue_total`: `SUM(payments.amount)` (all recorded payments).
+- `billed_total`: `SUM(invoices.total)` (all invoices).
+- `outstanding_total`: `billed_total - revenue_total` (unpaid invoice balances).
+- `jobs_completed`: `COUNT(jobs.id)` where `jobs.status IN ('completed', 'confirmed')`.
+- `bookings_pending`: `COUNT(bookings.id)` where `bookings.status = 'requested'`.
+- `cash_total`, `upi_total`: `SUM(payments.amount)` grouped by `method = 'cash'` / `'upi'`.
+- `running_cost_total`: `SUM(fuel_logs.cost) + SUM(maintenance_records.cost) + SUM(operators.daily_wage)` across `jobs` with `status IN ('completed', 'confirmed')`. *(Note: operator wages are summed once per qualifying job, so multiple qualifying jobs by the same operator on the same day count `daily_wage` multiple times.)*
+
+#### `GET /api/v1/analytics/revenue-by-machine`
+
+```json
+{
+  "items": [
+    {
+      "machine_id": 1,
+      "machine_name": "Tractor + Rotavator TR-01",
+      "revenue": "3000.00",
+      "jobs": 1,
+      "hours": "4.00"
+    }
+  ]
+}
+```
+
+- `revenue`: `SUM(payments.amount)` via `active` allocations (`Allocation -> Booking -> Invoice -> Payment`).
+- `jobs`, `hours`: `COUNT(jobs.id)` and `SUM(jobs.hours_worked)` where `jobs.status IN ('completed', 'confirmed')`.
+
+#### `GET /api/v1/analytics/utilisation?from=&to=`
+
+```json
+{
+  "items": [
+    {
+      "machine_id": 1,
+      "machine_name": "Tractor + Rotavator TR-01",
+      "booked_hours": "4.00",
+      "available_hours": "720.00",
+      "utilisation_percent": "0.56"
+    }
+  ]
+}
+```
+
+- `booked_hours`: sum of `active` allocation `slot` durations clamped to `[from, to)`.
+- `available_hours`: `(to - from)` in hours.
+- `utilisation_percent`: `(booked_hours / available_hours) * 100`.
+
+#### `GET /api/v1/analytics/dues-by-village`
+
+```json
+{
+  "items": [
+    {
+      "village_id": 1,
+      "village_name": "Sanwer",
+      "outstanding": "1000.00",
+      "farmers_count": 1
+    }
+  ]
+}
+```
+
+- Returns villages with `SUM(invoices.total) - SUM(payments.amount) > 0`; `farmers_count` is distinct billed farmers in that village.
+
+#### `GET /api/v1/analytics/revenue-trend?group=day|week`
+
+```json
+{
+  "group": "day",
+  "items": [
+    { "period": "2027-08-02T00:00:00Z", "revenue": "3000.00" }
+  ]
+}
+```
+
+- Buckets `payments.paid_at` using PostgreSQL `date_trunc(group, paid_at)` in **UTC**.
+- **Timezone note:** Payments recorded at or after `18:30 UTC` fall on the next calendar day in IST (`UTC+05:30`), but remain grouped under their **UTC** date/week bucket.
+
+#### `GET /api/v1/analytics/operator-payments`
+
+```json
+{
+  "items": [
+    {
+      "operator_id": 1,
+      "operator_name": "Mohan Yadav",
+      "jobs": 2,
+      "hours": "6.00",
+      "daily_wage": "600.00",
+      "estimated_pay": "1200.00"
+    }
+  ]
+}
+```
+
+- `jobs`, `hours`: `COUNT(jobs.id)` and `SUM(jobs.hours_worked)` where `jobs.status IN ('completed', 'confirmed')`.
+- `estimated_pay`: `jobs * daily_wage` — a simplified job-based cost estimate rather than actual daily payroll (multiple qualifying jobs performed by an operator on the same day count `daily_wage` multiple times, matching `running_cost_total`).
 
 ---
 
