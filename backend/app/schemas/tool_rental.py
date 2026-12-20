@@ -39,7 +39,9 @@ class ToolRentalResponse(BaseModel):
 
     id: int
     farmer_id: int
+    farmer_name: str
     machine_id: int
+    machine_name: str
     issued_at: datetime
     due_at: datetime
     returned_at: datetime | None

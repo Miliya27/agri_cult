@@ -8,26 +8,66 @@ from app.core.db import get_db
 from app.core.errors import APIError
 from app.core.security import require_role
 from app.models.booking import Allocation, Booking
-from app.models.farmer import Farmer
+from app.models.farmer import Farmer, Field
 from app.models.fleet import Operator
 from app.models.job import Job
 from app.models.user import User
 from app.schemas.common import PaginatedResponse
-from app.schemas.job import FuelCreateRequest, FuelLogOut, JobResponse, JobStartRequest
+from app.schemas.job import FuelCreateRequest, FuelLogOut, JobPhotoOut, JobResponse, JobStartRequest
 from app.services.job_service import add_fuel_log, complete_job, confirm_job, start_job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
+def _job_eager_options() -> tuple[object, ...]:
+    return (
+        joinedload(Job.booking).joinedload(Booking.farmer).joinedload(Farmer.user),
+        joinedload(Job.booking).joinedload(Booking.field).joinedload(Field.village),
+        joinedload(Job.allocation).joinedload(Allocation.machine),
+        joinedload(Job.allocation).joinedload(Allocation.operator).joinedload(Operator.user),
+        selectinload(Job.photos),
+        selectinload(Job.fuel_logs),
+    )
+
+
+def _to_job_response(job: Job) -> JobResponse:
+    alloc = job.allocation
+    booking = job.booking
+    scheduled_start = alloc.slot.lower if alloc.slot is not None else None
+    return JobResponse(
+        id=job.id,
+        booking_id=job.booking_id,
+        allocation_id=job.allocation_id,
+        allocation_status=alloc.status,
+        machine_id=alloc.machine_id,
+        machine_name=alloc.machine.name,
+        operator_id=alloc.operator_id,
+        operator_name=alloc.operator.user.name if alloc.operator is not None else None,
+        farmer_id=booking.farmer_id,
+        farmer_name=booking.farmer.user.name,
+        field_id=booking.field_id,
+        field_name=booking.field.name,
+        village_id=booking.field.village_id,
+        village_name=booking.field.village.name,
+        scheduled_start=scheduled_start,
+        status=job.status,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+        start_meter=job.start_meter,
+        end_meter=job.end_meter,
+        area_acres=job.area_acres,
+        hours_worked=job.hours_worked,
+        farmer_confirmed_at=job.farmer_confirmed_at,
+        notes=job.notes,
+        photos=[JobPhotoOut.model_validate(p) for p in job.photos],
+        fuel_logs=[FuelLogOut.model_validate(f) for f in job.fuel_logs],
+    )
+
+
 def _load_job_or_404(db: Session, job_id: int) -> Job:
     job = db.scalar(
         select(Job)
-        .options(
-            joinedload(Job.booking),
-            joinedload(Job.allocation).joinedload(Allocation.machine),
-            joinedload(Job.photos),
-            joinedload(Job.fuel_logs),
-        )
+        .options(*_job_eager_options())
         .where(Job.id == job_id)
     )
     if job is None:
@@ -75,7 +115,7 @@ def list_jobs(
         select(Job)
         .join(Job.allocation)
         .join(Job.booking)
-        .options(selectinload(Job.photos), selectinload(Job.fuel_logs))
+        .options(*_job_eager_options())
     )
     count_stmt = select(func.count()).select_from(Job).join(Job.allocation).join(Job.booking)
 
@@ -104,7 +144,7 @@ def list_jobs(
     total = db.scalar(count_stmt) or 0
     rows = db.scalars(stmt.order_by(Job.id.desc()).limit(limit).offset(offset)).all()
     return PaginatedResponse(
-        items=[JobResponse.model_validate(row) for row in rows],
+        items=[_to_job_response(row) for row in rows],
         total=total,
     )
 
@@ -117,7 +157,7 @@ def get_job(
 ) -> JobResponse:
     job = _load_job_or_404(db, job_id)
     _assert_job_read_access(db, job, current_user)
-    return JobResponse.model_validate(job)
+    return _to_job_response(job)
 
 
 @router.post("/{job_id}/start", response_model=JobResponse)
@@ -130,7 +170,7 @@ def start_job_endpoint(
     job = _load_job_or_404(db, job_id)
     _assert_assigned_operator(db, job, operator_user)
     updated = start_job(db, job, start_meter=payload.start_meter, actor=operator_user)
-    return JobResponse.model_validate(_load_job_or_404(db, updated.id))
+    return _to_job_response(_load_job_or_404(db, updated.id))
 
 
 @router.post("/{job_id}/complete", response_model=JobResponse)
@@ -163,7 +203,7 @@ async def complete_job_endpoint(
         photo_bytes=photo_bytes,
         actor=operator_user,
     )
-    return JobResponse.model_validate(_load_job_or_404(db, updated.id))
+    return _to_job_response(_load_job_or_404(db, updated.id))
 
 
 @router.post("/{job_id}/confirm", response_model=JobResponse)
@@ -177,7 +217,7 @@ def confirm_job_endpoint(
     if farmer is None or job.booking.farmer_id != farmer.id:
         raise APIError(403, "Only the booking farmer can confirm this job", "FORBIDDEN")
     updated = confirm_job(db, job, farmer_user)
-    return JobResponse.model_validate(_load_job_or_404(db, updated.id))
+    return _to_job_response(_load_job_or_404(db, updated.id))
 
 
 @router.post("/{job_id}/fuel", response_model=FuelLogOut, status_code=status.HTTP_201_CREATED)

@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.db import get_db
@@ -11,6 +11,7 @@ from app.core.security import require_role
 from app.models.booking import Allocation, Booking
 from app.models.farmer import Farmer, Field
 from app.models.fleet import MachineType, Operator
+from app.models.job import Job
 from app.models.user import User
 from app.schemas.booking import (
     BookingCreateRequest,
@@ -82,6 +83,10 @@ def _assert_booking_access(db: Session, booking: Booking, current_user: User) ->
             .where(
                 Allocation.booking_id == booking.id,
                 Allocation.operator_id == operator.id,
+                or_(
+                    Allocation.status == "active",
+                    Allocation.job.has(Job.status != "assigned"),
+                ),
             )
             .limit(1)
         )
@@ -162,7 +167,13 @@ def list_bookings(
         operator = db.scalar(select(Operator).where(Operator.user_id == current_user.id))
         if operator is None:
             return PaginatedResponse(items=[], total=0)
-        alloc_filter = Booking.allocations.any(Allocation.operator_id == operator.id)
+        alloc_filter = Booking.allocations.any(
+            (Allocation.operator_id == operator.id)
+            & or_(
+                Allocation.status == "active",
+                Allocation.job.has(Job.status != "assigned"),
+            )
+        )
         stmt = stmt.where(alloc_filter)
         count_stmt = count_stmt.where(alloc_filter)
 

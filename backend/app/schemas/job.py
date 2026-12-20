@@ -39,6 +39,18 @@ class JobResponse(BaseModel):
     id: int
     booking_id: int
     allocation_id: int
+    allocation_status: str
+    machine_id: int
+    machine_name: str
+    operator_id: int | None = None
+    operator_name: str | None = None
+    farmer_id: int
+    farmer_name: str
+    field_id: int
+    field_name: str
+    village_id: int
+    village_name: str
+    scheduled_start: datetime | None = None
     status: str
     started_at: datetime | None
     completed_at: datetime | None

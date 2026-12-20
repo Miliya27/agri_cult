@@ -15,6 +15,7 @@ class PaymentOut(BaseModel):
     reference: str | None
     paid_at: datetime
     recorded_by: int
+    recorded_by_name: str
 
 
 class InvoiceSummaryOut(BaseModel):
@@ -22,6 +23,8 @@ class InvoiceSummaryOut(BaseModel):
     booking_id: int | None
     tool_rental_id: int | None
     farmer_id: int
+    farmer_name: str
+    machine_type_name: str | None = None
     quantity: Decimal
     unit: str
     rate: Decimal

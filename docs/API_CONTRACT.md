@@ -234,7 +234,7 @@ Machine response includes computed `service_due`:
 
 **Endpoints:**
 - `POST /api/v1/bookings` (farmer only; `priority` defaults to `2`; errors: `404 FIELD_NOT_FOUND`, `403 NOT_YOUR_FIELD`, `404 MACHINE_TYPE_NOT_FOUND`, `422 VALIDATION_ERROR`).
-- `GET /api/v1/bookings` (farmer: own; operator: bookings linked to their allocations; admin: all):
+- `GET /api/v1/bookings` (farmer: own; operator: bookings linked to their `active` allocations or executed job history where `job.status != "assigned"`; admin: all):
   - Filters: `?status=`, `?village_id=`, `?from=`, `?to=`, `?limit=20&offset=0` (`limit` max `100`).
 - `GET /api/v1/bookings/{booking_id}` (role/ownership checked; `404 BOOKING_NOT_FOUND`, `403 FORBIDDEN`).
 - `PATCH /api/v1/bookings/{booking_id}/cancel` (owning farmer or admin; **requires no request body**; allowed from `requested` and `allocated`; `409 INVALID_TRANSITION`, `404 BOOKING_NOT_FOUND`, `403 FORBIDDEN`).
@@ -420,12 +420,47 @@ Required query params: `from` and `to` (ISO-8601 UTC). **`machine_id` and `opera
 
 - `GET /api/v1/jobs` (farmer: own; admin: all; operator: own via `allocation.operator_id`, excluding stale `assigned` jobs on `released` allocations while preserving executed job history; `?status=`, `?limit=20&offset=0`).
 - `GET /api/v1/jobs/{job_id}` (role/ownership checked; returns `409 ALLOCATION_NOT_ACTIVE` for operator if `job.status == "assigned"` on a `released` allocation; `404 JOB_NOT_FOUND`, `403 FORBIDDEN`).
-- `POST /api/v1/jobs/{job_id}/start` (assigned operator only): `{ "start_meter": "1250.5" }` -> `200` with `status: "in_progress"`; errors: `403 FORBIDDEN`, `409 ALLOCATION_NOT_ACTIVE`, `409 INVALID_JOB_STATUS`, `409 INVALID_TRANSITION`.
-- `POST /api/v1/jobs/{job_id}/complete` (assigned operator only, multipart form):
-  - Fields: `end_meter` (required), `area_acres` (optional), `diesel_litres` (optional), `photo` (required image file <= 5 MB).
-  - Errors: `403 FORBIDDEN`, `409 ALLOCATION_NOT_ACTIVE`, `409 JOB_NOT_IN_PROGRESS`, `422 METER_DECREASING`, `422 INVALID_AREA`, `422 INVALID_FUEL`, `400 INVALID_FILE_TYPE`, `400 EMPTY_FILE`, `413 FILE_TOO_LARGE`, `502 STORAGE_UPLOAD_FAILED`.
-- `POST /api/v1/jobs/{job_id}/confirm` (booking farmer only): marks job `confirmed`, generates invoice idempotently, transitions booking `completed -> billed`; errors: `403 FORBIDDEN`, `409 JOB_NOT_COMPLETED`, `400 MISSING_MEASUREMENT`.
-- `POST /api/v1/jobs/{job_id}/fuel` (assigned operator only): `{ "litres": "12.50", "cost": "1150.00" }` (`cost` optional) -> `201`; errors: `403 FORBIDDEN`, `409 ALLOCATION_NOT_ACTIVE`.
+- `POST /api/v1/jobs/{job_id}/start` (assigned operator only): `{ "start_meter": "1250.5" }` -> `200` `JobResponse` with `status: "in_progress"`; errors: `403 FORBIDDEN`, `409 ALLOCATION_NOT_ACTIVE`, `409 INVALID_JOB_STATUS`, `409 INVALID_TRANSITION`.
+- `POST /api/v1/jobs/{job_id}/complete` (assigned operator only, `multipart/form-data`):
+  - Required fields: `end_meter`, `photo` (image file <= 5 MB).
+  - Optional fields: `area_acres`, `diesel_litres`. (`notes` input is **not** accepted.)
+  - Returns `200` `JobResponse` with `status: "completed"`.
+  - Errors: `403 FORBIDDEN`, `409 ALLOCATION_NOT_ACTIVE`, `409 JOB_NOT_IN_PROGRESS`, `422 METER_DECREASING`, `422 INVALID_AREA`, `422 INVALID_FUEL`, `422 VALIDATION_ERROR`, `400 INVALID_FILE_TYPE`, `400 EMPTY_FILE`, `413 FILE_TOO_LARGE`, `502 STORAGE_UPLOAD_FAILED`.
+- `POST /api/v1/jobs/{job_id}/confirm` (booking farmer only): marks job `confirmed`, generates invoice idempotently, transitions booking `completed -> billed`, and returns `200` `JobResponse` (does **not** return `invoice_id`). Repeated confirmation returns `409 JOB_NOT_COMPLETED`. Errors: `403 FORBIDDEN`, `409 JOB_NOT_COMPLETED`, `400 MISSING_MEASUREMENT`.
+- `POST /api/v1/jobs/{job_id}/fuel` (assigned operator only): `{ "litres": "12.50", "cost": "1150.00" }` (`cost` optional) -> `201`; errors: `403 FORBIDDEN`, `409 ALLOCATION_NOT_ACTIVE`, `422 VALIDATION_ERROR`.
+
+`JobResponse` shape (returned by `GET /jobs`, `GET /jobs/{id}`, `start`, `complete`, and `confirm`, always reflecting the current linked `allocation`):
+
+```json
+{
+  "id": 45,
+  "booking_id": 55,
+  "allocation_id": 106,
+  "allocation_status": "active",
+  "machine_id": 4,
+  "machine_name": "Seed Drill SD-2",
+  "operator_id": 3,
+  "operator_name": "Mohan",
+  "farmer_id": 5,
+  "farmer_name": "Ramesh Patel",
+  "field_id": 7,
+  "field_name": "North plot",
+  "village_id": 3,
+  "village_name": "Mhow",
+  "scheduled_start": "2026-07-02T03:05:00Z",
+  "status": "assigned",
+  "started_at": null,
+  "completed_at": null,
+  "start_meter": null,
+  "end_meter": null,
+  "area_acres": null,
+  "hours_worked": null,
+  "farmer_confirmed_at": null,
+  "notes": null,
+  "photos": [],
+  "fuel_logs": []
+}
+```
 
 **Breakdown recovery & reallocation rules:**
 - Operator access follows the current allocation (`Allocation.operator_id`). Once a job is reallocated to a new operator, the previous operator gets `403 FORBIDDEN`.
@@ -433,9 +468,9 @@ Required query params: `from` and `to` (ISO-8601 UTC). **`machine_id` and `opera
 
 ### Billing & Payments (`routers/billing.py`, `routers/payments.py`)
 
-- `GET /api/v1/invoices` (farmer own, admin all; `?status=`, `?limit=20&offset=0`). Returns `paid` and `balance` computed from `payments`.
-- `GET /api/v1/invoices/{invoice_id}` (owning farmer or admin; includes `payments` list, `paid`, `balance`; `404 INVOICE_NOT_FOUND`, `403 FORBIDDEN`).
-- `POST /api/v1/invoices/{invoice_id}/payments` (admin only):
+- `GET /api/v1/invoices` (farmer own, admin all; filters: `?status=`, `?limit=20&offset=0`, `limit` max `100`; `farmer_id` filter is **not supported**). Returns `InvoiceSummaryOut` (omits nested `payments` array; includes `farmer_name`, `machine_type_name`, `paid`, `balance`).
+- `GET /api/v1/invoices/{invoice_id}` (owning farmer or admin; returns `InvoiceDetailOut` including `farmer_name`, `machine_type_name`, `paid`, `balance`, and nested `payments` with `recorded_by_name`; `404 INVOICE_NOT_FOUND`, `403 FORBIDDEN`).
+- `POST /api/v1/invoices/{invoice_id}/payments` (admin only; `method` must be `"cash"` or `"upi"`):
   ```json
   // request
   { "amount": "2000.00", "method": "upi", "reference": "UPI123456" }
@@ -443,20 +478,85 @@ Required query params: `from` and `to` (ISO-8601 UTC). **`machine_id` and `opera
   { "payment_id": 9, "invoice_id": 31, "total": "4050.00", "paid": "2000.00", "balance": "2050.00", "invoice_status": "partial" }
   // errors: 404 INVOICE_NOT_FOUND, 409 OVERPAYMENT, 422 VALIDATION_ERROR
   ```
-- `GET /api/v1/payments` (farmer own, admin all; optional `?village_id=`, `?limit=20&offset=0`).
+- `GET /api/v1/payments` (farmer own, admin all; filters: `?village_id=`, `?limit=20&offset=0`, `limit` max `100`; `farmer_id` and `invoice_id` filters are **not supported**). Each item includes `recorded_by` and `recorded_by_name`.
+
+`InvoiceSummaryOut` / `InvoiceDetailOut` example:
+
+```json
+{
+  "id": 31,
+  "booking_id": 55,
+  "tool_rental_id": null,
+  "farmer_id": 5,
+  "farmer_name": "Ramesh Patel",
+  "machine_type_name": "Seed Drill",
+  "quantity": "4.50",
+  "unit": "acre",
+  "rate": "900.00",
+  "subtotal": "4050.00",
+  "discount": "0.00",
+  "extra_charges": "0.00",
+  "total": "4050.00",
+  "paid": "2000.00",
+  "balance": "2050.00",
+  "status": "partial",
+  "issued_at": "2026-07-02T08:00:00Z",
+  "payments": [
+    {
+      "id": 9,
+      "invoice_id": 31,
+      "amount": "2000.00",
+      "method": "upi",
+      "reference": "UPI123456",
+      "paid_at": "2026-07-02T09:00:00Z",
+      "recorded_by": 1,
+      "recorded_by_name": "Dharti Admin"
+    }
+  ]
+}
+```
 
 ### Maintenance (`routers/maintenance.py`)
 
-- `POST /api/v1/maintenance/breakdown` (operator or admin): `{ "machine_id": 4, "description": "Hydraulic hose burst" }` -> `201` with `{ "record": {...}, "machine_status": "broken", "affected_bookings": [...] }`. Releases active future allocations (`slot.upper > now`), returns affected `allocated` bookings to `requested`, and creates notifications for affected farmers and active admins. Errors: `404 MACHINE_NOT_FOUND`, `422 VALIDATION_ERROR`.
-- `POST /api/v1/maintenance` (admin only): `{ "machine_id": 4, "kind": "service", "description": "..." }` -> `201` (`404 MACHINE_NOT_FOUND`).
-- `PATCH /api/v1/maintenance/{record_id}/complete` (admin only): `{ "parts_used": "...", "cost": "1800.00", "engine_hours_at": "300.0" }` (all optional) -> `200`, sets machine `available` and updates `last_service_hours` for `service` records. Errors: `404 MAINTENANCE_NOT_FOUND`, `409 MAINTENANCE_ALREADY_DONE`.
-- `GET /api/v1/maintenance` (admin only; `?status=`, `?machine_id=`, `?limit=20&offset=0`).
+- `POST /api/v1/maintenance/breakdown` (admin, or operator **only** for a machine on their own active `assigned`/`in_progress` job — otherwise `403 FORBIDDEN`):
+  ```json
+  // request
+  { "machine_id": 4, "description": "Hydraulic hose burst" }
+  // 201 response
+  {
+    "record": {
+      "id": 12,
+      "machine_id": 4,
+      "machine_name": "Seed Drill SD-2",
+      "kind": "breakdown",
+      "status": "open",
+      "description": "Hydraulic hose burst",
+      "reported_by": 3,
+      "started_at": "2026-07-02T04:00:00Z",
+      "ended_at": null,
+      "engine_hours_at": "120.0",
+      "parts_used": null,
+      "cost": null
+    },
+    "machine_status": "broken",
+    "affected_bookings": [
+      { "booking_id": 55, "allocation_id": 106, "farmer_id": 5, "status": "requested" }
+    ]
+  }
+  // errors: 403 FORBIDDEN, 404 MACHINE_NOT_FOUND, 422 VALIDATION_ERROR
+  ```
+  Releases active future allocations (`slot.upper > now`), returns affected `allocated` bookings to `requested`, and creates notifications for affected farmers and active admins.
+- `POST /api/v1/maintenance` (admin only): `{ "machine_id": 4, "kind": "service", "description": "..." }` (`kind` in `"service" | "breakdown"`) -> `201` `MaintenanceRecordOut` (`404 MACHINE_NOT_FOUND`, `422 VALIDATION_ERROR`).
+- `PATCH /api/v1/maintenance/{record_id}/complete` (admin only): `{ "parts_used": "...", "cost": "1800.00", "engine_hours_at": "300.0" }` (all optional) -> `200` `MaintenanceRecordOut`, sets machine `available` and updates `last_service_hours` for `service` records. Errors: `404 MAINTENANCE_NOT_FOUND`, `409 MAINTENANCE_ALREADY_DONE`, `422 VALIDATION_ERROR`.
+- `GET /api/v1/maintenance` (admin only; `?status=`, `?machine_id=`, `?limit=20&offset=0`). Returns `PaginatedResponse[MaintenanceRecordOut]` (includes `machine_name`).
 
 ### Tool Rentals (`routers/tools.py`)
 
-- `POST /api/v1/tool-rentals` (admin only): `{ "farmer_id": 5, "machine_id": 20, "due_at": "2026-07-05T05:30:00Z", "deposit_paid": "1000.00" }` (`deposit_paid` defaults to `"1000.00"`) -> `201`. Errors: `404 FARMER_NOT_FOUND`, `404 MACHINE_NOT_FOUND`, `400 NOT_A_SMALL_TOOL`, `409 MACHINE_UNAVAILABLE`, `409 TOOL_ALREADY_RENTED`.
-- `POST /api/v1/tool-rentals/{rental_id}/return` (admin only): `{ "condition_on_return": "good|damaged", "damage_charge": "0.00", "returned_at": "..." }` -> `200` (computes `late_fee`, `refund_amount`, `extra_owed`, and `invoice_id` if extra owed > 0). Errors: `404 TOOL_RENTAL_NOT_FOUND`, `409 ALREADY_RETURNED`.
+- `POST /api/v1/tool-rentals` (admin only): `{ "farmer_id": 5, "machine_id": 20, "due_at": "2026-07-05T05:30:00Z", "deposit_paid": "1000.00" }` (`deposit_paid` defaults to `"1000.00"`) -> `201` `ToolRentalResponse`. Errors: `404 FARMER_NOT_FOUND`, `404 MACHINE_NOT_FOUND`, `400 NOT_A_SMALL_TOOL`, `409 MACHINE_UNAVAILABLE`, `409 TOOL_ALREADY_RENTED`, `422 VALIDATION_ERROR`.
+- `POST /api/v1/tool-rentals/{rental_id}/return` (admin only): `{ "condition_on_return": "good|damaged", "damage_charge": "0.00", "returned_at": "..." }` -> `200` `ToolRentalResponse` (computes `late_fee`, `refund_amount`, `extra_owed`, and `invoice_id` if extra owed > 0). Errors: `404 TOOL_RENTAL_NOT_FOUND`, `409 ALREADY_RETURNED`, `422 VALIDATION_ERROR`.
 - `GET /api/v1/tool-rentals` (admin only; `?overdue=true|false`, `?limit=20&offset=0`).
+
+`ToolRentalResponse` includes `farmer_name`, `machine_name`, `extra_owed`, and `invoice_id` (`null` unless extra is owed beyond deposit).
 
 ### Notifications (`routers/notifications.py`)
 
