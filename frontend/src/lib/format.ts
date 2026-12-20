@@ -88,6 +88,15 @@ export function normalizeMoneyInput(raw: string): DecimalString | null {
   return `${rupees.toString()}.${rem.toString().padStart(2, '0')}`
 }
 
+/** Normalizes a valid non-negative decimal money input string (>= 0.00) without floating point. */
+export function normalizeNonNegativeMoneyInput(raw: string): DecimalString | null {
+  const paise = parseMoneyToPaise(raw)
+  if (paise === null || paise < 0n) return null
+  const rupees = paise / 100n
+  const rem = paise % 100n
+  return `${rupees.toString()}.${rem.toString().padStart(2, '0')}`
+}
+
 /** Sums decimal money strings in exact BigInt paise to avoid floating-point drift. */
 export function sumDecimalStrings(values: DecimalString[]): DecimalString {
   const totalPaise = values.reduce((sum, raw) => sum + (parseMoneyToPaise(raw) ?? 0n), 0n)

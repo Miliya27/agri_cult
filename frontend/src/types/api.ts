@@ -602,6 +602,12 @@ export interface ToolRental {
   damage_charge: DecimalString
   late_fee: DecimalString
   refund_amount: DecimalString | null
+  extra_owed?: DecimalString
+  invoice_id?: number | null
+}
+
+export interface ToolRentalListParams extends PaginationParams {
+  overdue?: boolean
 }
 
 export interface IssueToolRentalRequest {
@@ -645,13 +651,34 @@ export interface ReportBreakdownRequest {
   engine_hours_at?: DecimalString | null
 }
 
+export interface AffectedBooking {
+  booking_id: number
+  allocation_id: number
+  farmer_id: number
+  status: BookingStatus
+}
+
+export interface BreakdownResponse {
+  record: MaintenanceRecord
+  machine_status: MachineStatus
+  affected_bookings: AffectedBooking[]
+}
+
+export interface MaintenanceListParams extends PaginationParams {
+  status?: MaintenanceStatus
+  machine_id?: number
+}
+
 export interface CreateMaintenanceRequest {
   machine_id: number
   kind: MaintenanceKind
   description: string
-  engine_hours_at?: DecimalString | null
+}
+
+export interface CompleteMaintenanceRequest {
   parts_used?: string | null
   cost?: DecimalString | null
+  engine_hours_at?: DecimalString | null
 }
 
 export interface UpdateMaintenanceRequest {
@@ -660,6 +687,20 @@ export interface UpdateMaintenanceRequest {
   ended_at?: IsoTimestamp | null
   parts_used?: string | null
   cost?: DecimalString | null
+}
+
+// --- Notifications ---
+
+export interface NotificationItem {
+  id: number
+  user_id: number
+  message: string
+  is_read: boolean
+  created_at: IsoTimestamp
+}
+
+export interface NotificationListParams extends PaginationParams {
+  unread_only?: boolean
 }
 
 // --- Analytics ---
