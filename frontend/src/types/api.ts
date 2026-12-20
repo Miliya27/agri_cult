@@ -510,8 +510,7 @@ export interface CompleteJobPayload {
   end_meter: DecimalString
   area_acres?: DecimalString
   diesel_litres?: DecimalString
-  photo?: File
-  notes?: string
+  photo: File
 }
 
 export interface ConfirmJobResponse extends Job {

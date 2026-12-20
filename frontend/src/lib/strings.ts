@@ -315,6 +315,7 @@ export const STRINGS = {
       photoLabel: 'Completion photo',
       photoCaptureHint: 'Tap to open camera or choose a photo.',
       photoRemoveAction: 'Retake photo',
+      photoRequiredError: 'Take or choose a completion photo.',
       submitCompleteAction: 'Submit completion',
       submittingCompleteAction: 'Saving...',
       completeSuccessToast: 'Job completed.',

@@ -174,12 +174,7 @@ export function isToday(iso?: IsoTimestamp | null): boolean {
   if (!iso) return false
   const target = new Date(iso)
   if (Number.isNaN(target.getTime())) return false
-  const now = new Date()
-  return (
-    target.getFullYear() === now.getFullYear() &&
-    target.getMonth() === now.getMonth() &&
-    target.getDate() === now.getDate()
-  )
+  return getIstDateKey(iso) === getIstTodayDateKey()
 }
 
 export function formatTime(iso: IsoTimestamp): string {
