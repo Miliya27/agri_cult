@@ -566,6 +566,7 @@ export interface Payment {
 }
 
 export interface PaymentListParams extends PaginationParams {
+  village_id?: number
   invoice_id?: number
   farmer_id?: number
 }

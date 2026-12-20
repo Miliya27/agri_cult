@@ -1,7 +1,8 @@
 import { Eye, Loader2, Plus, Receipt, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { listInvoices } from '@/api/billing'
+import { getInvoice, listInvoices } from '@/api/billing'
+import { listFarmers } from '@/api/farmers'
 import { recordPayment } from '@/api/payments'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
@@ -35,9 +36,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatDate, formatInr } from '@/lib/format'
+import { formatDateTime, formatInr, normalizeMoneyInput } from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
-import type { Invoice, InvoiceStatus, PaymentMethod } from '@/types/api'
+import type { Farmer, Invoice, InvoiceStatus, PaymentMethod } from '@/types/api'
 
 const PAGE_SIZE = 10
 const INVOICE_STATUSES: InvoiceStatus[] = ['unpaid', 'partial', 'paid']
@@ -60,8 +61,8 @@ function RecordPaymentBody({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const parsed = Number(amount)
-    if (!amount.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+    const normalizedAmount = normalizeMoneyInput(amount)
+    if (!normalizedAmount) {
       setAmountError(STRINGS.pages.admin.billingAmountError)
       return
     }
@@ -70,7 +71,7 @@ function RecordPaymentBody({
     setSubmitting(true)
     try {
       await recordPayment(invoice.id, {
-        amount: parsed.toFixed(2),
+        amount: normalizedAmount,
         method,
         reference: reference.trim() || null,
       })
@@ -166,10 +167,18 @@ function RecordPaymentBody({
 
 function InvoiceDetailDrawer({
   invoice,
+  farmerName,
+  detailLoading,
+  detailError,
+  onRetryDetail,
   onClose,
   onRecordPayment,
 }: {
   invoice: Invoice | null
+  farmerName?: string
+  detailLoading: boolean
+  detailError: unknown
+  onRetryDetail: () => void
   onClose: () => void
   onRecordPayment: () => void
 }) {
@@ -199,7 +208,7 @@ function InvoiceDetailDrawer({
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">Invoice #{invoice.id}</p>
             <h2 className="truncate text-lg font-semibold text-foreground">
-              {invoice.farmer_name ?? `Farmer #${invoice.farmer_id}`}
+              {farmerName ?? invoice.farmer_name ?? `Farmer #${invoice.farmer_id}`}
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -267,6 +276,10 @@ function InvoiceDetailDrawer({
               <dt className="text-foreground">{STRINGS.pages.farmer.duesBalanceLabel}</dt>
               <dd className="tabular-nums text-foreground">{formatInr(invoice.balance)}</dd>
             </div>
+            <div className="flex items-center justify-between gap-3 py-2">
+              <dt className="text-muted-foreground">Issued</dt>
+              <dd className="text-foreground">{formatDateTime(invoice.issued_at)}</dd>
+            </div>
           </dl>
 
           <p className="text-xs text-muted-foreground">
@@ -277,7 +290,11 @@ function InvoiceDetailDrawer({
             <h3 className="font-semibold text-foreground">
               {STRINGS.pages.farmer.duesPaymentsHeading} ({payments.length})
             </h3>
-            {payments.length === 0 ? (
+            {detailLoading ? (
+              <LoadingSpinner className="py-4" />
+            ) : detailError ? (
+              <ErrorMessage error={detailError} onRetry={onRetryDetail} />
+            ) : payments.length === 0 ? (
               <p className="text-muted-foreground">{STRINGS.pages.admin.billingNoPayments}</p>
             ) : (
               <ul className="divide-y divide-border rounded-md border border-border">
@@ -294,7 +311,7 @@ function InvoiceDetailDrawer({
                         {payment.reference ? ` · ${payment.reference}` : ''}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {formatDate(payment.paid_at)}
+                        {formatDateTime(payment.paid_at)}
                       </p>
                     </div>
                     <span className="font-semibold tabular-nums text-foreground">
@@ -322,24 +339,48 @@ function InvoiceDetailDrawer({
 
 export function AdminBilling() {
   const [invoices, setInvoices] = useState<Invoice[]>([])
+  const [farmers, setFarmers] = useState<Farmer[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [statusFilter, setStatusFilter] = useState<'all' | InvoiceStatus>('all')
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [selectedDetail, setSelectedDetail] = useState<Invoice | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState<unknown>(null)
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
+
+  const fetchInvoiceDetail = useCallback(async (id: number) => {
+    setDetailLoading(true)
+    setDetailError(null)
+    try {
+      const detail = await getInvoice(id)
+      setSelectedDetail(detail)
+    } catch (err) {
+      setDetailError(err)
+    } finally {
+      setDetailLoading(false)
+    }
+  }, [])
 
   const refetchInvoices = useCallback(async () => {
     const response = await listInvoices({ limit: 100 })
     setInvoices(response.items)
-  }, [])
+    if (selectedId !== null) {
+      await fetchInvoiceDetail(selectedId)
+    }
+  }, [selectedId, fetchInvoiceDetail])
 
   const loadInvoices = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const response = await listInvoices({ limit: 100 })
-      setInvoices(response.items)
+      const [invoicesRes, farmersRes] = await Promise.all([
+        listInvoices({ limit: 100 }),
+        listFarmers({ limit: 100 }),
+      ])
+      setInvoices(invoicesRes.items)
+      setFarmers(farmersRes.items)
     } catch (err) {
       setError(err)
     } finally {
@@ -349,9 +390,12 @@ export function AdminBilling() {
 
   useEffect(() => {
     let cancelled = false
-    listInvoices({ limit: 100 })
-      .then((response) => {
-        if (!cancelled) setInvoices(response.items)
+    Promise.all([listInvoices({ limit: 100 }), listFarmers({ limit: 100 })])
+      .then(([invoicesRes, farmersRes]) => {
+        if (!cancelled) {
+          setInvoices(invoicesRes.items)
+          setFarmers(farmersRes.items)
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err)
@@ -363,6 +407,34 @@ export function AdminBilling() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (selectedId === null) {
+      return
+    }
+    let cancelled = false
+    getInvoice(selectedId)
+      .then((detail) => {
+        if (!cancelled) {
+          setSelectedDetail(detail)
+          setDetailError(null)
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setDetailError(err)
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedId])
+
+  const farmerNames = useMemo(
+    () => new Map(farmers.map((farmer) => [farmer.id, farmer.name])),
+    [farmers],
+  )
 
   const filtered = useMemo(() => {
     if (statusFilter === 'all') return invoices
@@ -376,10 +448,27 @@ export function AdminBilling() {
     [filtered, safePage],
   )
 
-  const selectedInvoice = useMemo(
+  const selectedSummary = useMemo(
     () => invoices.find((item) => item.id === selectedId) ?? null,
     [invoices, selectedId],
   )
+
+  const selectedInvoice =
+    selectedDetail && selectedDetail.id === selectedId ? selectedDetail : selectedSummary
+
+  const openInvoiceDetail = (id: number) => {
+    setSelectedDetail(null)
+    setDetailError(null)
+    setDetailLoading(true)
+    setSelectedId(id)
+  }
+
+  const closeInvoiceDetail = () => {
+    setSelectedId(null)
+    setSelectedDetail(null)
+    setDetailError(null)
+    setDetailLoading(false)
+  }
 
   return (
     <section className="space-y-5">
@@ -454,7 +543,9 @@ export function AdminBilling() {
                         #{invoice.id}
                       </TableCell>
                       <TableCell className="font-medium">
-                        {invoice.farmer_name ?? `Farmer #${invoice.farmer_id}`}
+                        {invoice.farmer_name ??
+                          farmerNames.get(invoice.farmer_id) ??
+                          `Farmer #${invoice.farmer_id}`}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {formatInr(invoice.total)}
@@ -473,7 +564,7 @@ export function AdminBilling() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => setSelectedId(invoice.id)}
+                          onClick={() => openInvoiceDetail(invoice.id)}
                           className="h-8 gap-1"
                         >
                           <Eye className="size-3.5" aria-hidden="true" />
@@ -498,7 +589,13 @@ export function AdminBilling() {
 
       <InvoiceDetailDrawer
         invoice={selectedInvoice}
-        onClose={() => setSelectedId(null)}
+        farmerName={selectedInvoice ? farmerNames.get(selectedInvoice.farmer_id) : undefined}
+        detailLoading={detailLoading}
+        detailError={detailError}
+        onRetryDetail={() => {
+          if (selectedId !== null) void fetchInvoiceDetail(selectedId)
+        }}
+        onClose={closeInvoiceDetail}
         onRecordPayment={() => setPaymentDialogOpen(true)}
       />
 

@@ -65,13 +65,37 @@ export function formatInr(amount: DecimalString): string {
   return INR_FORMATTER.format(numeric)
 }
 
-/** Sums decimal money strings in integer paise to avoid floating-point drift. */
+/**
+ * Parses a decimal money string into exact integer paise (BigInt) without floating point.
+ * Returns null for invalid or malformed inputs.
+ */
+export function parseMoneyToPaise(raw: DecimalString): bigint | null {
+  const trimmed = raw.trim()
+  const match = /^(-)?(\d+)(?:\.(\d{1,2}))?$/.exec(trimmed)
+  if (!match) return null
+  const sign = match[1] ? -1n : 1n
+  const rupees = BigInt(match[2])
+  const paisePart = (match[3] ?? '').padEnd(2, '0')
+  return sign * (rupees * 100n + BigInt(paisePart))
+}
+
+/** Normalizes a valid positive decimal money input string to 2 decimal places without floating point. */
+export function normalizeMoneyInput(raw: string): DecimalString | null {
+  const paise = parseMoneyToPaise(raw)
+  if (paise === null || paise <= 0n) return null
+  const rupees = paise / 100n
+  const rem = paise % 100n
+  return `${rupees.toString()}.${rem.toString().padStart(2, '0')}`
+}
+
+/** Sums decimal money strings in exact BigInt paise to avoid floating-point drift. */
 export function sumDecimalStrings(values: DecimalString[]): DecimalString {
-  const totalPaise = values.reduce((sum, raw) => {
-    const parsed = Number(raw)
-    return sum + (Number.isFinite(parsed) ? Math.round(parsed * 100) : 0)
-  }, 0)
-  return (totalPaise / 100).toFixed(2)
+  const totalPaise = values.reduce((sum, raw) => sum + (parseMoneyToPaise(raw) ?? 0n), 0n)
+  const negative = totalPaise < 0n
+  const abs = negative ? -totalPaise : totalPaise
+  const rupees = abs / 100n
+  const paise = abs % 100n
+  return `${negative ? '-' : ''}${rupees.toString()}.${paise.toString().padStart(2, '0')}`
 }
 
 /** Multiplies a decimal money rate by a quantity using integer paise. */

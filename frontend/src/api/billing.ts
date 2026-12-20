@@ -3,7 +3,6 @@ import { createMockApiError, paginate, withMock } from '@/api/mock'
 import {
   fromPaise,
   mockFarmers,
-  mockInvoices,
   mockMachines,
   mockToolRentals,
   toPaise,
@@ -22,36 +21,13 @@ const DAILY_LATE_FEE_PAISE = 30000
 export async function listInvoices(
   params?: InvoiceListParams,
 ): Promise<PaginatedResponse<Invoice>> {
-  return withMock(
-    () => {
-      const filtered = mockInvoices.filter((invoice) => {
-        if (params?.status && invoice.status !== params.status) return false
-        if (params?.farmer_id && invoice.farmer_id !== params.farmer_id) return false
-        return true
-      })
-      return paginate(filtered, params)
-    },
-    async () => {
-      const { data } = await apiClient.get<PaginatedResponse<Invoice>>('/invoices', { params })
-      return data
-    },
-  )
+  const { data } = await apiClient.get<PaginatedResponse<Invoice>>('/invoices', { params })
+  return data
 }
 
 export async function getInvoice(id: number): Promise<Invoice> {
-  return withMock(
-    () => {
-      const invoice = mockInvoices.find((item) => item.id === id)
-      if (!invoice) {
-        throw createMockApiError(404, 'Invoice not found.', 'INVOICE_NOT_FOUND')
-      }
-      return invoice
-    },
-    async () => {
-      const { data } = await apiClient.get<Invoice>(`/invoices/${id}`)
-      return data
-    },
-  )
+  const { data } = await apiClient.get<Invoice>(`/invoices/${id}`)
+  return data
 }
 
 export async function listToolRentals(
