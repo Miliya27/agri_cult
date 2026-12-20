@@ -58,6 +58,9 @@ class MachineType(Base):
     needs_operator: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
+    is_assumed_rate: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
     machines: Mapped[list[Machine]] = relationship(back_populates="machine_type")
     bookings: Mapped[list[Booking]] = relationship(back_populates="machine_type")

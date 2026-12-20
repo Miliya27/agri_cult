@@ -25,7 +25,13 @@ def get_farmer_with_access(
     db: Session = Depends(get_db),
 ) -> Farmer:
     farmer = db.scalar(
-        select(Farmer).options(joinedload(Farmer.user)).where(Farmer.id == farmer_id)
+        select(Farmer)
+        .options(
+            joinedload(Farmer.user),
+            joinedload(Farmer.village),
+            joinedload(Farmer.group_rate),
+        )
+        .where(Farmer.id == farmer_id)
     )
     if farmer is None:
         raise APIError(404, "Farmer not found", "FARMER_NOT_FOUND")

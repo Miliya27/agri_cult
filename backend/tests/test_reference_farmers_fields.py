@@ -129,12 +129,14 @@ def sample_data(db_session: Session) -> dict[str, object]:
     }
 
 
-def test_get_villages_requires_auth_and_returns_paginated(
+def test_get_villages_is_public_and_returns_paginated(
     client: TestClient,
     sample_data: dict[str, object],
 ) -> None:
-    unauth = client.get("/api/v1/villages")
-    assert unauth.status_code == 401
+    public_res = client.get("/api/v1/villages?limit=50&offset=0")
+    assert public_res.status_code == 200
+    public_body = public_res.json()
+    assert "items" in public_body and "total" in public_body
 
     f1_user = sample_data["f1_user"]
     assert isinstance(f1_user, User)

@@ -72,6 +72,20 @@ def list_operators(
     )
 
 
+@router.get("/{operator_id}", response_model=OperatorResponse)
+def get_operator(
+    operator_id: int,
+    _admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+) -> OperatorResponse:
+    operator = db.scalar(
+        select(Operator).options(joinedload(Operator.user)).where(Operator.id == operator_id)
+    )
+    if operator is None:
+        raise APIError(404, "Operator not found", "OPERATOR_NOT_FOUND")
+    return _to_operator_response(operator)
+
+
 @router.post("", response_model=OperatorResponse, status_code=status.HTTP_201_CREATED)
 def create_operator(
     payload: OperatorCreateRequest,
