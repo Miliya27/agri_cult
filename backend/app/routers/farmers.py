@@ -22,7 +22,9 @@ def _to_farmer_response(farmer: Farmer) -> FarmerResponse:
         name=farmer.user.name,
         phone=farmer.user.phone,
         village_id=farmer.village_id,
+        village_name=farmer.village.name,
         group_rate_id=farmer.group_rate_id,
+        group_rate_name=farmer.group_rate.name if farmer.group_rate is not None else None,
         address_note=farmer.address_note,
         created_at=farmer.created_at,
     )
@@ -37,7 +39,15 @@ def list_farmers(
     _admin: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> PaginatedResponse[FarmerResponse]:
-    stmt = select(Farmer).join(Farmer.user).options(joinedload(Farmer.user))
+    stmt = (
+        select(Farmer)
+        .join(Farmer.user)
+        .options(
+            joinedload(Farmer.user),
+            joinedload(Farmer.village),
+            joinedload(Farmer.group_rate),
+        )
+    )
     count_stmt = select(func.count()).select_from(Farmer).join(Farmer.user)
 
     if village_id is not None:

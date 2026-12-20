@@ -103,6 +103,8 @@ class ScheduleEntryOut(BaseModel):
     village_name: str
     slot_start: datetime
     slot_end: datetime
+    travel_buffer_minutes: int
+    status: str
     booking_status: str
 
 

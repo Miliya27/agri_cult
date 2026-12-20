@@ -32,10 +32,14 @@ class BookingDetailResponse(BaseModel):
 
     id: int
     farmer_id: int
+    farmer_name: str
     field_id: int
+    field_name: str
     village_id: int
+    village_name: str
     machine_type_id: int
     machine_type: str
+    machine_type_name: str
     requested_start: datetime
     estimated_duration_minutes: int | None
     estimated_quantity: Decimal

@@ -11,7 +11,9 @@ class FarmerResponse(BaseModel):
     name: str
     phone: str
     village_id: int
+    village_name: str
     group_rate_id: int | None
+    group_rate_name: str | None = None
     address_note: str | None
     created_at: datetime
 

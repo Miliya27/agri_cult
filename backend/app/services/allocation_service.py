@@ -597,7 +597,7 @@ def explain_allocation(
 
     active_alloc = next(
         (a for a in booking.allocations if a.status == "active"),
-        booking.allocations[-1] if booking.allocations else None,
+        None,
     )
 
     current_time = now or booking.requested_start

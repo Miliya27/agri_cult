@@ -28,10 +28,14 @@ def _to_booking_detail(booking: Booking) -> BookingDetailResponse:
     return BookingDetailResponse(
         id=booking.id,
         farmer_id=booking.farmer_id,
+        farmer_name=booking.farmer.user.name,
         field_id=booking.field_id,
+        field_name=booking.field.name,
         village_id=booking.field.village_id,
+        village_name=booking.field.village.name,
         machine_type_id=booking.machine_type_id,
         machine_type=booking.machine_type.name,
+        machine_type_name=booking.machine_type.name,
         requested_start=booking.requested_start,
         estimated_duration_minutes=booking.estimated_duration_minutes,
         estimated_quantity=booking.estimated_quantity,
@@ -49,7 +53,11 @@ def _to_booking_detail(booking: Booking) -> BookingDetailResponse:
 def _get_booking_with_relations(db: Session, booking_id: int) -> Booking:
     booking = db.scalar(
         select(Booking)
-        .options(joinedload(Booking.field), joinedload(Booking.machine_type))
+        .options(
+            joinedload(Booking.farmer).joinedload(Farmer.user),
+            joinedload(Booking.field).joinedload(Field.village),
+            joinedload(Booking.machine_type),
+        )
         .where(Booking.id == booking_id)
     )
     if booking is None:
@@ -136,7 +144,11 @@ def list_bookings(
     stmt = (
         select(Booking)
         .join(Booking.field)
-        .options(joinedload(Booking.field), joinedload(Booking.machine_type))
+        .options(
+            joinedload(Booking.farmer).joinedload(Farmer.user),
+            joinedload(Booking.field).joinedload(Field.village),
+            joinedload(Booking.machine_type),
+        )
     )
     count_stmt = select(func.count()).select_from(Booking).join(Booking.field)
 
