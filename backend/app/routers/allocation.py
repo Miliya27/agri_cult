@@ -171,6 +171,8 @@ def get_schedule_endpoint(
             village_name=alloc.booking.field.village.name,
             slot_start=alloc.slot.lower,
             slot_end=alloc.slot.upper,
+            travel_buffer_minutes=alloc.travel_buffer_minutes,
+            status=alloc.status,
             booking_status=alloc.booking.status,
         )
         for alloc in rows

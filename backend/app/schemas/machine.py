@@ -17,6 +17,7 @@ class MachineTypeResponse(BaseModel):
     deposit: Decimal
     service_interval_hours: int | None
     needs_operator: bool
+    is_assumed_rate: bool = False
 
 
 class MachineCreateRequest(BaseModel):

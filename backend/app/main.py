@@ -1,9 +1,10 @@
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import get_settings
-from app.core.errors import APIError, api_error_handler
+from app.core.errors import APIError, api_error_handler, validation_error_handler
 from app.routers import (
     allocation,
     analytics,
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.add_exception_handler(APIError, api_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(villages.router, prefix="/api/v1")
     app.include_router(machines.router, prefix="/api/v1")

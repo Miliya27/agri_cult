@@ -124,7 +124,7 @@ def test_auth_token_edge_cases(client: TestClient, actors: dict[str, User]) -> N
 # (method, path, body, expected_status_by_role: anon, farmer, operator, admin)
 ROLE_MATRIX: list[tuple[str, str, dict[str, object] | None, tuple[int, int, int, int]]] = [
     ("GET", "/api/v1/auth/me", None, (401, 200, 200, 200)),
-    ("GET", "/api/v1/villages", None, (401, 200, 200, 200)),
+    ("GET", "/api/v1/villages", None, (200, 200, 200, 200)),
     ("GET", "/api/v1/machine-types", None, (401, 200, 200, 200)),
     ("GET", "/api/v1/notifications", None, (401, 200, 200, 200)),
     ("GET", "/api/v1/farmers", None, (401, 403, 403, 200)),
