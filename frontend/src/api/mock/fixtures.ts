@@ -605,23 +605,23 @@ export const mockRevenueByMachine: RevenueByMachineItem[] = [
   {
     machine_id: 1,
     machine_name: 'Mahindra 575 TR-1',
-    machine_type_code: 'tractor_rotavator',
     revenue: '68000.00',
-    jobs_count: 17,
+    jobs: 17,
+    hours: '68.00',
   },
   {
     machine_id: 4,
     machine_name: 'Seed Drill SD-2',
-    machine_type_code: 'seed_drill',
     revenue: '44500.00',
-    jobs_count: 11,
+    jobs: 11,
+    hours: '52.00',
   },
   {
     machine_id: 7,
     machine_name: 'Combine CH-1',
-    machine_type_code: 'combine_harvester',
     revenue: '72000.00',
-    jobs_count: 10,
+    jobs: 10,
+    hours: '74.50',
   },
 ]
 
@@ -629,7 +629,6 @@ export const mockUtilisation: UtilisationItem[] = [
   {
     machine_id: 1,
     machine_name: 'Mahindra 575 TR-1',
-    machine_type_code: 'tractor_rotavator',
     booked_hours: '68.00',
     available_hours: '100.00',
     utilisation_percent: '68.00',
@@ -637,7 +636,6 @@ export const mockUtilisation: UtilisationItem[] = [
   {
     machine_id: 4,
     machine_name: 'Seed Drill SD-2',
-    machine_type_code: 'seed_drill',
     booked_hours: '52.00',
     available_hours: '100.00',
     utilisation_percent: '52.00',
@@ -645,7 +643,6 @@ export const mockUtilisation: UtilisationItem[] = [
   {
     machine_id: 7,
     machine_name: 'Combine CH-1',
-    machine_type_code: 'combine_harvester',
     booked_hours: '74.50',
     available_hours: '100.00',
     utilisation_percent: '74.50',
@@ -653,11 +650,11 @@ export const mockUtilisation: UtilisationItem[] = [
 ]
 
 export const mockDuesByVillage: DuesByVillageItem[] = [
-  { village_id: 1, village_name: 'Sanwer', outstanding_total: '12400.00', invoice_count: 4 },
-  { village_id: 2, village_name: 'Rau', outstanding_total: '6800.00', invoice_count: 2 },
-  { village_id: 3, village_name: 'Depalpur', outstanding_total: '15200.00', invoice_count: 5 },
-  { village_id: 4, village_name: 'Hatod', outstanding_total: '4100.00', invoice_count: 1 },
-  { village_id: 5, village_name: 'Mhow', outstanding_total: '2700.00', invoice_count: 1 },
+  { village_id: 1, village_name: 'Sanwer', outstanding: '12400.00', farmers_count: 4 },
+  { village_id: 2, village_name: 'Rau', outstanding: '6800.00', farmers_count: 2 },
+  { village_id: 3, village_name: 'Depalpur', outstanding: '15200.00', farmers_count: 5 },
+  { village_id: 4, village_name: 'Hatod', outstanding: '4100.00', farmers_count: 1 },
+  { village_id: 5, village_name: 'Mhow', outstanding: '2700.00', farmers_count: 1 },
 ]
 
 /** Exact paise arithmetic helper to avoid float errors in mock ledger math. */

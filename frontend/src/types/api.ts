@@ -712,24 +712,26 @@ export interface AnalyticsDateRangeParams {
 
 export interface AnalyticsSummary {
   revenue_total: DecimalString
+  billed_total?: DecimalString
   outstanding_total: DecimalString
   jobs_completed: number
   bookings_pending: number
   running_cost_total: DecimalString
+  cash_total?: DecimalString
+  upi_total?: DecimalString
 }
 
 export interface RevenueByMachineItem {
   machine_id: number
   machine_name: string
-  machine_type_code?: MachineTypeCode
   revenue: DecimalString
-  jobs_count: number
+  jobs: number
+  hours: DecimalString
 }
 
 export interface UtilisationItem {
   machine_id: number
   machine_name: string
-  machine_type_code?: MachineTypeCode
   booked_hours: DecimalString
   available_hours: DecimalString
   utilisation_percent: DecimalString
@@ -738,6 +740,27 @@ export interface UtilisationItem {
 export interface DuesByVillageItem {
   village_id: number
   village_name: string
-  outstanding_total: DecimalString
-  invoice_count: number
+  outstanding: DecimalString
+  farmers_count: number
+}
+
+export type RevenueTrendGroup = 'day' | 'week'
+
+export interface RevenueTrendItem {
+  period: IsoTimestamp
+  revenue: DecimalString
+}
+
+export interface RevenueTrendResponse {
+  group: RevenueTrendGroup
+  items: RevenueTrendItem[]
+}
+
+export interface OperatorPaymentItem {
+  operator_id: number
+  operator_name: string
+  jobs: number
+  hours: DecimalString
+  daily_wage: DecimalString
+  estimated_pay: DecimalString
 }
