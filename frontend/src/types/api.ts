@@ -350,6 +350,7 @@ export interface AllocationAlternative {
   operator_name?: string | null
   slot_start?: IsoTimestamp
   slot_end?: IsoTimestamp
+  travel_buffer_minutes?: number
   score: number
   reason: string
 }
@@ -386,9 +387,35 @@ export interface Allocation {
   slot_start: IsoTimestamp
   slot_end: IsoTimestamp
   travel_buffer_minutes: number
-  score: number
-  reason: string
+  score: number | DecimalString | null
+  reason: string | null
   status: AllocationStatus
+  job_id?: number
+}
+
+export interface BatchSuggestRequest {
+  date: string
+}
+
+export interface BatchSuggestResponse {
+  date: string
+  items: AllocationSuggestResponse[]
+  total: number
+}
+
+export interface AllocationReleaseResponse {
+  id: number
+  booking_id: number
+  status: AllocationStatus
+  booking_status: BookingStatus
+}
+
+export interface AllocationExplainResponse {
+  booking_id: number
+  booking_status: BookingStatus
+  allocation_id: number | null
+  stored_reason: string | null
+  rejected: RejectedCandidate[]
 }
 
 export interface ScheduleParams {
@@ -405,11 +432,12 @@ export interface ScheduleItem {
   machine_name: string
   operator_id: number | null
   operator_name: string | null
+  farmer_name?: string
   village_name?: string
   slot_start: IsoTimestamp
   slot_end: IsoTimestamp
-  travel_buffer_minutes: number
-  status: AllocationStatus
+  travel_buffer_minutes?: number
+  status?: AllocationStatus
   booking_status?: BookingStatus
 }
 
@@ -482,8 +510,7 @@ export interface CompleteJobPayload {
   end_meter: DecimalString
   area_acres?: DecimalString
   diesel_litres?: DecimalString
-  photo?: File
-  notes?: string
+  photo: File
 }
 
 export interface ConfirmJobResponse extends Job {
@@ -539,6 +566,7 @@ export interface Payment {
 }
 
 export interface PaymentListParams extends PaginationParams {
+  village_id?: number
   invoice_id?: number
   farmer_id?: number
 }
@@ -574,6 +602,12 @@ export interface ToolRental {
   damage_charge: DecimalString
   late_fee: DecimalString
   refund_amount: DecimalString | null
+  extra_owed?: DecimalString
+  invoice_id?: number | null
+}
+
+export interface ToolRentalListParams extends PaginationParams {
+  overdue?: boolean
 }
 
 export interface IssueToolRentalRequest {
@@ -617,13 +651,34 @@ export interface ReportBreakdownRequest {
   engine_hours_at?: DecimalString | null
 }
 
+export interface AffectedBooking {
+  booking_id: number
+  allocation_id: number
+  farmer_id: number
+  status: BookingStatus
+}
+
+export interface BreakdownResponse {
+  record: MaintenanceRecord
+  machine_status: MachineStatus
+  affected_bookings: AffectedBooking[]
+}
+
+export interface MaintenanceListParams extends PaginationParams {
+  status?: MaintenanceStatus
+  machine_id?: number
+}
+
 export interface CreateMaintenanceRequest {
   machine_id: number
   kind: MaintenanceKind
   description: string
-  engine_hours_at?: DecimalString | null
+}
+
+export interface CompleteMaintenanceRequest {
   parts_used?: string | null
   cost?: DecimalString | null
+  engine_hours_at?: DecimalString | null
 }
 
 export interface UpdateMaintenanceRequest {
@@ -632,6 +687,20 @@ export interface UpdateMaintenanceRequest {
   ended_at?: IsoTimestamp | null
   parts_used?: string | null
   cost?: DecimalString | null
+}
+
+// --- Notifications ---
+
+export interface NotificationItem {
+  id: number
+  user_id: number
+  message: string
+  is_read: boolean
+  created_at: IsoTimestamp
+}
+
+export interface NotificationListParams extends PaginationParams {
+  unread_only?: boolean
 }
 
 // --- Analytics ---
@@ -643,24 +712,26 @@ export interface AnalyticsDateRangeParams {
 
 export interface AnalyticsSummary {
   revenue_total: DecimalString
+  billed_total?: DecimalString
   outstanding_total: DecimalString
   jobs_completed: number
   bookings_pending: number
   running_cost_total: DecimalString
+  cash_total?: DecimalString
+  upi_total?: DecimalString
 }
 
 export interface RevenueByMachineItem {
   machine_id: number
   machine_name: string
-  machine_type_code?: MachineTypeCode
   revenue: DecimalString
-  jobs_count: number
+  jobs: number
+  hours: DecimalString
 }
 
 export interface UtilisationItem {
   machine_id: number
   machine_name: string
-  machine_type_code?: MachineTypeCode
   booked_hours: DecimalString
   available_hours: DecimalString
   utilisation_percent: DecimalString
@@ -669,6 +740,27 @@ export interface UtilisationItem {
 export interface DuesByVillageItem {
   village_id: number
   village_name: string
-  outstanding_total: DecimalString
-  invoice_count: number
+  outstanding: DecimalString
+  farmers_count: number
+}
+
+export type RevenueTrendGroup = 'day' | 'week'
+
+export interface RevenueTrendItem {
+  period: IsoTimestamp
+  revenue: DecimalString
+}
+
+export interface RevenueTrendResponse {
+  group: RevenueTrendGroup
+  items: RevenueTrendItem[]
+}
+
+export interface OperatorPaymentItem {
+  operator_id: number
+  operator_name: string
+  jobs: number
+  hours: DecimalString
+  daily_wage: DecimalString
+  estimated_pay: DecimalString
 }

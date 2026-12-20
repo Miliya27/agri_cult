@@ -1,14 +1,15 @@
-import { AlertTriangle, CheckCircle2, Loader2, Plus, Wrench } from 'lucide-react'
+import { AlertTriangle, Bell, CheckCircle2, Loader2, Plus, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { listBookings } from '@/api/bookings'
 import { listMachines, listMachineTypes } from '@/api/machines'
 import {
+  completeMaintenance,
   createMaintenance,
   listMaintenanceRecords,
-  updateMaintenance,
+  reportBreakdown,
 } from '@/api/maintenance'
+import { listNotifications, markNotificationRead } from '@/api/notifications'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorMessage } from '@/components/ErrorMessage'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -34,27 +35,32 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { formatDateTime, formatInr } from '@/lib/format'
+import {
+  formatDateTime,
+  formatInr,
+  normalizeNonNegativeMoneyInput,
+} from '@/lib/format'
 import { STRINGS } from '@/lib/strings'
 import type {
-  Booking,
+  AffectedBooking,
   Machine,
   MachineType,
   MaintenanceKind,
   MaintenanceRecord,
+  NotificationItem,
 } from '@/types/api'
-
-const ACTIVE_BOOKING_STATUSES = new Set(['requested', 'allocated', 'in_progress'])
 
 function ScheduleMaintenanceBody({
   machines,
   defaultMachineId,
   onCreated,
+  onBreakdownReported,
   onClose,
 }: {
   machines: Machine[]
   defaultMachineId?: number
   onCreated: () => Promise<void>
+  onBreakdownReported: (machineName: string, affected: AffectedBooking[]) => void
   onClose: () => void
 }) {
   const [machineId, setMachineId] = useState(
@@ -62,8 +68,6 @@ function ScheduleMaintenanceBody({
   )
   const [kind, setKind] = useState<MaintenanceKind>('service')
   const [description, setDescription] = useState('')
-  const [partsUsed, setPartsUsed] = useState('')
-  const [cost, setCost] = useState('')
   const [descError, setDescError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -82,15 +86,30 @@ function ScheduleMaintenanceBody({
     setSubmitError(null)
     setSubmitting(true)
     try {
-      await createMaintenance({
-        machine_id: Number(machineId),
-        kind,
-        description: description.trim(),
-        parts_used: partsUsed.trim() || null,
-        cost: cost.trim() ? Number(cost).toFixed(2) : null,
-      })
-      await onCreated()
-      toast.success(STRINGS.pages.admin.maintenanceScheduledToast)
+      const numericId = Number(machineId)
+      if (kind === 'breakdown') {
+        const res = await reportBreakdown({
+          machine_id: numericId,
+          description: description.trim(),
+        })
+        const machineName =
+          machines.find((item) => item.id === numericId)?.name ?? `Machine #${numericId}`
+        onBreakdownReported(machineName, res.affected_bookings)
+        await onCreated()
+        toast.success(
+          res.affected_bookings.length > 0
+            ? `Breakdown reported. ${res.affected_bookings.length} booking(s) returned to requested.`
+            : 'Breakdown reported.',
+        )
+      } else {
+        await createMaintenance({
+          machine_id: numericId,
+          kind,
+          description: description.trim(),
+        })
+        await onCreated()
+        toast.success(STRINGS.pages.admin.maintenanceScheduledToast)
+      }
       onClose()
     } catch (err) {
       setSubmitError(err)
@@ -164,37 +183,6 @@ function ScheduleMaintenanceBody({
           />
           {descError && <FieldError>{descError}</FieldError>}
         </Field>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field>
-            <FieldLabel htmlFor="maint-parts">
-              {STRINGS.pages.admin.maintenancePartsLabel}
-            </FieldLabel>
-            <Input
-              id="maint-parts"
-              value={partsUsed}
-              onChange={(event) => setPartsUsed(event.target.value)}
-              disabled={submitting}
-              className="h-10"
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="maint-cost">
-              {STRINGS.pages.admin.maintenanceCostLabel}
-            </FieldLabel>
-            <Input
-              id="maint-cost"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              value={cost}
-              onChange={(event) => setCost(event.target.value)}
-              disabled={submitting}
-              className="h-10 tabular-nums"
-            />
-          </Field>
-        </div>
       </FieldGroup>
 
       <DialogFooter className="gap-2 pt-2">
@@ -221,18 +209,27 @@ function CompleteMaintenanceBody({
 }) {
   const [partsUsed, setPartsUsed] = useState(record.parts_used ?? '')
   const [cost, setCost] = useState(record.cost ?? '')
+  const [costError, setCostError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [submitting, setSubmitting] = useState(false)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    let normalizedCost: string | null = null
+    if (cost.trim()) {
+      normalizedCost = normalizeNonNegativeMoneyInput(cost)
+      if (normalizedCost === null) {
+        setCostError('Enter a valid cost (0 or higher).')
+        return
+      }
+    }
+    setCostError(null)
     setSubmitError(null)
     setSubmitting(true)
     try {
-      await updateMaintenance(record.id, {
-        status: 'done',
+      await completeMaintenance(record.id, {
         parts_used: partsUsed.trim() || null,
-        cost: cost.trim() ? Number(cost).toFixed(2) : null,
+        cost: normalizedCost,
       })
       await onCompleted()
       toast.success(STRINGS.pages.admin.maintenanceCompletedToast)
@@ -261,7 +258,7 @@ function CompleteMaintenanceBody({
             className="h-10"
           />
         </Field>
-        <Field>
+        <Field data-invalid={Boolean(costError)}>
           <FieldLabel htmlFor="complete-cost">
             {STRINGS.pages.admin.maintenanceCostLabel}
           </FieldLabel>
@@ -272,10 +269,14 @@ function CompleteMaintenanceBody({
             step="0.01"
             min="0"
             value={cost}
-            onChange={(event) => setCost(event.target.value)}
+            onChange={(event) => {
+              setCost(event.target.value)
+              if (costError) setCostError(null)
+            }}
             disabled={submitting}
             className="h-10 tabular-nums"
           />
+          {costError && <FieldError>{costError}</FieldError>}
         </Field>
       </FieldGroup>
 
@@ -296,40 +297,45 @@ export function AdminMaintenance() {
   const [records, setRecords] = useState<MaintenanceRecord[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
   const [machineTypes, setMachineTypes] = useState<MachineType[]>([])
-  const [bookings, setBookings] = useState<Booking[]>([])
+  const [notifications, setNotifications] = useState<NotificationItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [tab, setTab] = useState<'open' | 'done'>('open')
+  const [markingNotifId, setMarkingNotifId] = useState<number | null>(null)
+  const [recentBreakdown, setRecentBreakdown] = useState<{
+    machineName: string
+    affected: AffectedBooking[]
+  } | null>(null)
 
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [scheduleMachineId, setScheduleMachineId] = useState<number | undefined>(undefined)
   const [completingRecord, setCompletingRecord] = useState<MaintenanceRecord | null>(null)
 
   const refetchAll = useCallback(async () => {
-    const [recordsRes, machinesRes, bookingsRes] = await Promise.all([
+    const [recordsRes, machinesRes, notifsRes] = await Promise.all([
       listMaintenanceRecords({ limit: 100 }),
       listMachines({ limit: 100 }),
-      listBookings({ limit: 100 }),
+      listNotifications({ limit: 20 }),
     ])
     setRecords(recordsRes.items)
     setMachines(machinesRes.items)
-    setBookings(bookingsRes.items)
+    setNotifications(notifsRes.items)
   }, [])
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const [recordsRes, machinesRes, typesRes, bookingsRes] = await Promise.all([
+      const [recordsRes, machinesRes, typesRes, notifsRes] = await Promise.all([
         listMaintenanceRecords({ limit: 100 }),
         listMachines({ limit: 100 }),
         listMachineTypes(),
-        listBookings({ limit: 100 }),
+        listNotifications({ limit: 20 }),
       ])
       setRecords(recordsRes.items)
       setMachines(machinesRes.items)
       setMachineTypes(typesRes.items)
-      setBookings(bookingsRes.items)
+      setNotifications(notifsRes.items)
     } catch (err) {
       setError(err)
     } finally {
@@ -343,14 +349,14 @@ export function AdminMaintenance() {
       listMaintenanceRecords({ limit: 100 }),
       listMachines({ limit: 100 }),
       listMachineTypes(),
-      listBookings({ limit: 100 }),
+      listNotifications({ limit: 20 }),
     ])
-      .then(([recordsRes, machinesRes, typesRes, bookingsRes]) => {
+      .then(([recordsRes, machinesRes, typesRes, notifsRes]) => {
         if (!cancelled) {
           setRecords(recordsRes.items)
           setMachines(machinesRes.items)
           setMachineTypes(typesRes.items)
-          setBookings(bookingsRes.items)
+          setNotifications(notifsRes.items)
         }
       })
       .catch((err: unknown) => {
@@ -369,6 +375,11 @@ export function AdminMaintenance() {
     [machineTypes],
   )
 
+  const machineNames = useMemo(
+    () => new Map(machines.map((machine) => [machine.id, machine.name])),
+    [machines],
+  )
+
   const serviceDueMachines = useMemo(() => {
     return machines.filter((machine) => {
       if (typeof machine.service_due === 'boolean') {
@@ -385,12 +396,17 @@ export function AdminMaintenance() {
     [records, tab],
   )
 
-  const getAffectedBookings = (machineId: number): Booking[] =>
-    bookings.filter(
-      (booking) =>
-        ACTIVE_BOOKING_STATUSES.has(booking.status) &&
-        booking.allocation?.machine_id === machineId,
-    )
+  const handleMarkRead = async (id: number) => {
+    setMarkingNotifId(id)
+    try {
+      const updated = await markNotificationRead(id)
+      setNotifications((prev) => prev.map((item) => (item.id === id ? updated : item)))
+    } catch {
+      toast.error('Could not mark notification as read.')
+    } finally {
+      setMarkingNotifId(null)
+    }
+  }
 
   return (
     <section className="space-y-6">
@@ -422,6 +438,48 @@ export function AdminMaintenance() {
         <ErrorMessage error={error} onRetry={() => void loadData()} />
       ) : (
         <>
+          {/* Recent breakdown affected bookings */}
+          {recentBreakdown && recentBreakdown.affected.length > 0 && (
+            <Card className="border-amber-300 bg-amber-50 dark:border-amber-700/70 dark:bg-amber-950/50">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center justify-between gap-2 text-base font-semibold text-amber-900 dark:text-amber-200">
+                  <span>
+                    {recentBreakdown.machineName} — {STRINGS.pages.admin.maintenanceAffectedBookings} ({recentBreakdown.affected.length})
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setRecentBreakdown(null)}
+                    className="h-7 text-xs"
+                  >
+                    Dismiss
+                  </Button>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-1.5 text-sm">
+                  {recentBreakdown.affected.map((item) => (
+                    <li
+                      key={item.booking_id}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="text-amber-950 dark:text-amber-100">
+                        Booking #{item.booking_id} · Farmer #{item.farmer_id} ({item.status})
+                      </span>
+                      <Link
+                        to={`/admin/allocation?booking=${item.booking_id}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {STRINGS.pages.admin.allocateAction}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Service-due machines */}
           <Card>
             <CardHeader className="pb-3">
@@ -495,8 +553,10 @@ export function AdminMaintenance() {
             ) : (
               <div className="space-y-3">
                 {filteredRecords.map((record) => {
-                  const affected =
-                    record.kind === 'breakdown' ? getAffectedBookings(record.machine_id) : []
+                  const displayName =
+                    record.machine_name ??
+                    machineNames.get(record.machine_id) ??
+                    `Machine #${record.machine_id}`
                   return (
                     <Card key={record.id}>
                       <CardContent className="space-y-3 pt-4">
@@ -504,7 +564,7 @@ export function AdminMaintenance() {
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-semibold text-foreground">
-                                {record.machine_name ?? `Machine #${record.machine_id}`}
+                                {displayName}
                               </span>
                               <Badge
                                 variant="outline"
@@ -540,32 +600,6 @@ export function AdminMaintenance() {
                             </Button>
                           )}
                         </div>
-
-                        {affected.length > 0 && (
-                          <div className="space-y-1.5 rounded-md border border-amber-300/80 bg-amber-50 p-3 text-sm dark:border-amber-700/70 dark:bg-amber-950/50">
-                            <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
-                              {STRINGS.pages.admin.maintenanceAffectedBookings} ({affected.length})
-                            </p>
-                            <ul className="space-y-1">
-                              {affected.map((booking) => (
-                                <li
-                                  key={booking.id}
-                                  className="flex items-center justify-between gap-2"
-                                >
-                                  <span className="text-amber-950 dark:text-amber-100">
-                                    #{booking.id} · {booking.farmer_name ?? `Farmer #${booking.farmer_id}`}
-                                  </span>
-                                  <Link
-                                    to={`/admin/allocation?booking=${booking.id}`}
-                                    className="font-medium text-primary hover:underline"
-                                  >
-                                    {STRINGS.pages.admin.allocateAction}
-                                  </Link>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
                       </CardContent>
                     </Card>
                   )
@@ -573,6 +607,59 @@ export function AdminMaintenance() {
               </div>
             )}
           </div>
+
+          {/* Notifications */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <Bell className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span>
+                  Notifications ({notifications.filter((item) => !item.is_read).length} unread)
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {notifications.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No notifications yet.</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {notifications.map((notif) => (
+                    <li
+                      key={notif.id}
+                      className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-0.5 text-sm">
+                        <p
+                          className={
+                            notif.is_read
+                              ? 'text-muted-foreground'
+                              : 'font-medium text-foreground'
+                          }
+                        >
+                          {notif.message}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatDateTime(notif.created_at)}
+                        </p>
+                      </div>
+                      {!notif.is_read && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={markingNotifId === notif.id}
+                          onClick={() => void handleMarkRead(notif.id)}
+                          className="h-8 shrink-0"
+                        >
+                          {markingNotifId === notif.id ? 'Saving...' : 'Mark read'}
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </>
       )}
 
@@ -587,6 +674,9 @@ export function AdminMaintenance() {
             machines={machines}
             defaultMachineId={scheduleMachineId}
             onCreated={refetchAll}
+            onBreakdownReported={(machineName, affected) =>
+              setRecentBreakdown({ machineName, affected })
+            }
             onClose={() => setScheduleOpen(false)}
           />
         </DialogContent>
@@ -601,7 +691,13 @@ export function AdminMaintenance() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>{STRINGS.pages.admin.maintenanceCompleteTitle}</DialogTitle>
-            <DialogDescription>{completingRecord?.machine_name}</DialogDescription>
+            <DialogDescription>
+              {completingRecord
+                ? (completingRecord.machine_name ??
+                  machineNames.get(completingRecord.machine_id) ??
+                  `Machine #${completingRecord.machine_id}`)
+                : ''}
+            </DialogDescription>
           </DialogHeader>
           {completingRecord && (
             <CompleteMaintenanceBody

@@ -12,6 +12,8 @@ import {
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { listVillages } from '@/api/auth'
+import { getBooking } from '@/api/bookings'
 import { isNetworkError } from '@/api/client'
 import { completeJob, getJob, startJob } from '@/api/jobs'
 import { ErrorMessage } from '@/components/ErrorMessage'
@@ -44,6 +46,7 @@ interface CompleteFormErrors {
   endMeter?: string
   areaAcres?: string
   dieselLitres?: string
+  photo?: string
 }
 
 function sanitizeDecimalInput(raw: string): string {
@@ -95,8 +98,38 @@ export function OperatorJobDetail() {
   const [completeSubmitError, setCompleteSubmitError] = useState<unknown>(null)
   const [completing, setCompleting] = useState(false)
 
+  const fetchEnrichedJob = useCallback(async (id: number): Promise<Job> => {
+    const loaded = await getJob(id)
+    const [booking, villagesRes] = await Promise.all([
+      getBooking(loaded.booking_id).catch(() => null),
+      listVillages().catch(() => ({ items: [], total: 0 })),
+    ])
+    const village =
+      booking?.village_id !== undefined
+        ? villagesRes.items.find((item) => item.id === booking.village_id)
+        : undefined
+    return {
+      ...loaded,
+      machine_name: loaded.machine_name ?? booking?.machine_type,
+      village_name: loaded.village_name ?? booking?.village_name ?? village?.name,
+      field_latitude: loaded.field_latitude ?? village?.latitude ?? null,
+      field_longitude: loaded.field_longitude ?? village?.longitude ?? null,
+      scheduled_start: loaded.scheduled_start ?? booking?.requested_start ?? null,
+      field_area_acres: loaded.field_area_acres ?? booking?.estimated_quantity ?? null,
+    }
+  }, [])
+
   const applyJob = useCallback((loaded: Job) => {
-    setJob(loaded)
+    setJob((prev) => ({
+      ...prev,
+      ...loaded,
+      machine_name: loaded.machine_name ?? prev?.machine_name,
+      village_name: loaded.village_name ?? prev?.village_name,
+      field_latitude: loaded.field_latitude ?? prev?.field_latitude,
+      field_longitude: loaded.field_longitude ?? prev?.field_longitude,
+      scheduled_start: loaded.scheduled_start ?? prev?.scheduled_start,
+      field_area_acres: loaded.field_area_acres ?? prev?.field_area_acres,
+    }))
     if (loaded.field_area_acres) {
       setAreaAcres((prev) => prev || loaded.field_area_acres || '')
     }
@@ -107,19 +140,19 @@ export function OperatorJobDetail() {
     setLoading(true)
     setLoadError(null)
     try {
-      const loaded = await getJob(jobId)
+      const loaded = await fetchEnrichedJob(jobId)
       applyJob(loaded)
     } catch (err) {
       setLoadError(err)
     } finally {
       setLoading(false)
     }
-  }, [jobId, applyJob])
+  }, [jobId, fetchEnrichedJob, applyJob])
 
   useEffect(() => {
     if (!Number.isInteger(jobId) || jobId <= 0) return
     let cancelled = false
-    getJob(jobId)
+    fetchEnrichedJob(jobId)
       .then((loaded) => {
         if (!cancelled) {
           applyJob(loaded)
@@ -138,7 +171,7 @@ export function OperatorJobDetail() {
     return () => {
       cancelled = true
     }
-  }, [jobId, applyJob])
+  }, [jobId, fetchEnrichedJob, applyJob])
 
   // Tick elapsed clock while job is actively in progress.
   useEffect(() => {
@@ -190,6 +223,9 @@ export function OperatorJobDetail() {
     }
     setPhotoFile(file)
     setPhotoPreviewUrl(file ? URL.createObjectURL(file) : null)
+    if (file && completeErrors.photo) {
+      setCompleteErrors((prev) => ({ ...prev, photo: undefined }))
+    }
   }
 
   const clearPhoto = () => {
@@ -226,8 +262,12 @@ export function OperatorJobDetail() {
       }
     }
 
+    if (!photoFile) {
+      errors.photo = STRINGS.pages.operator.photoRequiredError
+    }
+
     setCompleteErrors(errors)
-    if (Object.keys(errors).length > 0) {
+    if (Object.keys(errors).length > 0 || !photoFile) {
       return
     }
 
@@ -238,7 +278,7 @@ export function OperatorJobDetail() {
         end_meter: endMeter.trim(),
         area_acres: areaAcres.trim() ? areaAcres.trim() : undefined,
         diesel_litres: dieselLitres.trim() ? dieselLitres.trim() : undefined,
-        photo: photoFile ?? undefined,
+        photo: photoFile,
       })
       applyJob(updated)
       setShowCompleteForm(false)
@@ -361,7 +401,7 @@ export function OperatorJobDetail() {
                 <li
                   key={item.key}
                   className={cn(
-                    'flex items-center gap-2 rounded-md border px-3 py-2.5 text-xs font-medium sm:text-sm',
+                    'flex items-center gap-1.5 rounded-md border px-2 py-2 text-xs font-medium sm:gap-2 sm:px-3 sm:py-2.5 sm:text-sm',
                     isCurrent
                       ? 'border-primary bg-accent text-accent-foreground'
                       : isDone
@@ -606,7 +646,7 @@ export function OperatorJobDetail() {
                       )}
                     </Field>
 
-                    <Field>
+                    <Field data-invalid={Boolean(completeErrors.photo)}>
                       <FieldLabel htmlFor="completion-photo" className="text-base">
                         {STRINGS.pages.operator.photoLabel}
                       </FieldLabel>
@@ -648,6 +688,7 @@ export function OperatorJobDetail() {
                         disabled={completing}
                         className="sr-only"
                       />
+                      {completeErrors.photo && <FieldError>{completeErrors.photo}</FieldError>}
                     </Field>
                   </FieldGroup>
 
@@ -714,9 +755,9 @@ export function OperatorJobDetail() {
                   </div>
                 </div>
 
-                {photoPreviewUrl && (
+                {(photoPreviewUrl || job.photos?.[0]?.url) && (
                   <img
-                    src={photoPreviewUrl}
+                    src={photoPreviewUrl ?? job.photos?.[0]?.url}
                     alt="Uploaded completion photo"
                     className="h-44 w-full rounded-lg border border-border object-cover"
                   />
