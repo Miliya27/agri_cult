@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.db import get_db
 from app.core.security import require_role
@@ -51,7 +51,12 @@ def list_payments(
     current_user: User = Depends(require_role("farmer", "admin")),
     db: Session = Depends(get_db),
 ) -> PaginatedResponse[PaymentOut]:
-    stmt = select(Payment).join(Payment.invoice).join(Invoice.farmer)
+    stmt = (
+        select(Payment)
+        .join(Payment.invoice)
+        .join(Invoice.farmer)
+        .options(joinedload(Payment.recorder))
+    )
     count_stmt = select(func.count()).select_from(Payment).join(Payment.invoice).join(Invoice.farmer)
 
     if current_user.role == "farmer":
@@ -68,6 +73,18 @@ def list_payments(
     total = db.scalar(count_stmt) or 0
     rows = db.scalars(stmt.order_by(Payment.paid_at.desc(), Payment.id.desc()).limit(limit).offset(offset)).all()
     return PaginatedResponse(
-        items=[PaymentOut.model_validate(row) for row in rows],
+        items=[
+            PaymentOut(
+                id=row.id,
+                invoice_id=row.invoice_id,
+                amount=row.amount,
+                method=row.method,
+                reference=row.reference,
+                paid_at=row.paid_at,
+                recorded_by=row.recorded_by,
+                recorded_by_name=row.recorder.name,
+            )
+            for row in rows
+        ],
         total=total,
     )

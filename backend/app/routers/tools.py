@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.db import get_db
 from app.core.security import require_role
 from app.models.billing import ToolRental
+from app.models.farmer import Farmer
 from app.models.user import User
 from app.schemas.common import PaginatedResponse
 from app.schemas.tool_rental import (
@@ -19,6 +20,14 @@ from app.services.billing_service import ZERO, round_money
 from app.services.tool_rental_service import issue_tool_rental, return_tool_rental
 
 router = APIRouter(prefix="/tool-rentals", tags=["tool-rentals"])
+
+
+def _tool_rental_eager_options() -> tuple[object, ...]:
+    return (
+        joinedload(ToolRental.invoice),
+        joinedload(ToolRental.machine),
+        joinedload(ToolRental.farmer).joinedload(Farmer.user),
+    )
 
 
 def _to_tool_rental_response(
@@ -41,7 +50,9 @@ def _to_tool_rental_response(
     return ToolRentalResponse(
         id=rental.id,
         farmer_id=rental.farmer_id,
+        farmer_name=rental.farmer.user.name,
         machine_id=rental.machine_id,
+        machine_name=rental.machine.name,
         issued_at=rental.issued_at,
         due_at=rental.due_at,
         returned_at=rental.returned_at,
@@ -69,7 +80,7 @@ def issue_tool_rental_endpoint(
         deposit_paid=payload.deposit_paid,
     )
     loaded = db.scalar(
-        select(ToolRental).options(joinedload(ToolRental.invoice)).where(ToolRental.id == rental.id)
+        select(ToolRental).options(*_tool_rental_eager_options()).where(ToolRental.id == rental.id)
     )
     assert loaded is not None
     return _to_tool_rental_response(loaded)
@@ -89,8 +100,12 @@ def return_tool_rental_endpoint(
         damage_charge=payload.damage_charge,
         returned_at=payload.returned_at,
     )
+    loaded = db.scalar(
+        select(ToolRental).options(*_tool_rental_eager_options()).where(ToolRental.id == rental.id)
+    )
+    assert loaded is not None
     return _to_tool_rental_response(
-        rental,
+        loaded,
         extra_owed=extra_owed,
         invoice_id=invoice.id if invoice is not None else None,
     )
@@ -104,7 +119,7 @@ def list_tool_rentals(
     _admin: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> PaginatedResponse[ToolRentalResponse]:
-    stmt = select(ToolRental).options(joinedload(ToolRental.invoice))
+    stmt = select(ToolRental).options(*_tool_rental_eager_options())
     count_stmt = select(func.count()).select_from(ToolRental)
 
     if overdue is True:

@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.core.db import get_db
 from app.core.errors import APIError
 from app.core.security import require_role
-from app.models.billing import Invoice
+from app.models.billing import Invoice, Payment, ToolRental
+from app.models.booking import Booking
 from app.models.farmer import Farmer
+from app.models.fleet import Machine
 from app.models.user import User
 from app.schemas.billing import InvoiceDetailOut, InvoiceSummaryOut, PaymentOut
 from app.schemas.common import PaginatedResponse
@@ -17,14 +19,49 @@ from app.services.billing_service import ZERO, round_money
 router = APIRouter(prefix="/invoices", tags=["billing"])
 
 
+def _invoice_eager_options(*, include_payment_recorders: bool) -> tuple[object, ...]:
+    payment_opt = (
+        selectinload(Invoice.payments).joinedload(Payment.recorder)
+        if include_payment_recorders
+        else selectinload(Invoice.payments)
+    )
+    return (
+        payment_opt,
+        joinedload(Invoice.farmer).joinedload(Farmer.user),
+        joinedload(Invoice.booking).joinedload(Booking.machine_type),
+        joinedload(Invoice.tool_rental).joinedload(ToolRental.machine).joinedload(Machine.machine_type),
+    )
+
+
+def _to_payment_out(payment: Payment) -> PaymentOut:
+    return PaymentOut(
+        id=payment.id,
+        invoice_id=payment.invoice_id,
+        amount=payment.amount,
+        method=payment.method,
+        reference=payment.reference,
+        paid_at=payment.paid_at,
+        recorded_by=payment.recorded_by,
+        recorded_by_name=payment.recorder.name,
+    )
+
+
 def _to_invoice_summary(invoice: Invoice) -> InvoiceSummaryOut:
     paid = round_money(sum((p.amount for p in invoice.payments), ZERO))
     balance = round_money(invoice.total - paid)
+    machine_type_name: str | None = None
+    if invoice.booking is not None:
+        machine_type_name = invoice.booking.machine_type.name
+    elif invoice.tool_rental is not None:
+        machine_type_name = invoice.tool_rental.machine.machine_type.name
+
     return InvoiceSummaryOut(
         id=invoice.id,
         booking_id=invoice.booking_id,
         tool_rental_id=invoice.tool_rental_id,
         farmer_id=invoice.farmer_id,
+        farmer_name=invoice.farmer.user.name,
+        machine_type_name=machine_type_name,
         quantity=invoice.quantity,
         unit=invoice.unit,
         rate=invoice.rate,
@@ -47,7 +84,7 @@ def list_invoices(
     current_user: User = Depends(require_role("farmer", "admin")),
     db: Session = Depends(get_db),
 ) -> PaginatedResponse[InvoiceSummaryOut]:
-    stmt = select(Invoice).options(selectinload(Invoice.payments))
+    stmt = select(Invoice).options(*_invoice_eager_options(include_payment_recorders=False))
     count_stmt = select(func.count()).select_from(Invoice)
 
     if current_user.role == "farmer":
@@ -77,7 +114,7 @@ def get_invoice(
 ) -> InvoiceDetailOut:
     invoice = db.scalar(
         select(Invoice)
-        .options(joinedload(Invoice.payments))
+        .options(*_invoice_eager_options(include_payment_recorders=True))
         .where(Invoice.id == invoice_id)
     )
     if invoice is None:
@@ -92,5 +129,5 @@ def get_invoice(
     payments = sorted(invoice.payments, key=lambda p: (p.paid_at, p.id))
     return InvoiceDetailOut(
         **summary.model_dump(),
-        payments=[PaymentOut.model_validate(p) for p in payments],
+        payments=[_to_payment_out(p) for p in payments],
     )

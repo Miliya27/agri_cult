@@ -27,6 +27,7 @@ class MaintenanceRecordOut(BaseModel):
 
     id: int
     machine_id: int
+    machine_name: str
     kind: str
     status: str
     description: str
